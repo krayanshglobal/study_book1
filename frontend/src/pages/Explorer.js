@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import api, { formatApiError } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card } from "@/components/ui/card";
@@ -51,7 +51,7 @@ export default function Explorer() {
   const [createThreadOpen, setCreateThreadOpen] = useState(false);
 
   // Fetch all contents based on filters
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     if (!classLevel) return;
     try {
       // 1. Fetch Notes
@@ -85,11 +85,11 @@ export default function Explorer() {
     } catch (err) {
       toast.error("Failed to load study explorer contents.");
     }
-  };
+  }, [classLevel, subject, topic]);
 
   useEffect(() => {
     fetchData();
-  }, [classLevel, subject, topic]);
+  }, [fetchData]);
 
   // Load discussion thread details
   const viewThread = async (threadId) => {

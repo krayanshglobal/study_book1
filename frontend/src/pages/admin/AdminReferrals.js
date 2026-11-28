@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import api, { formatApiError } from "@/lib/api";
 import BackButton from "@/components/BackButton";
 import { Card } from "@/components/ui/card";
@@ -13,7 +13,7 @@ export default function AdminReferrals() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const r = await api.get("/api/admin/referrals", { params: { class_level: activeClass } });
@@ -23,11 +23,11 @@ export default function AdminReferrals() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeClass]);
 
   useEffect(() => {
     load();
-  }, [activeClass]);
+  }, [load]);
 
   const handleSelectClass = (cls) => {
     setActiveClass(cls);

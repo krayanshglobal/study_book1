@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import api, { formatApiError } from "@/lib/api";
 import BackButton from "@/components/BackButton";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ const emptyForm = (classLevel) => ({
 const mediaUrl = (url) => url?.startsWith("/api/")
   ? `${process.env.REACT_APP_BACKEND_URL || "http://localhost:8000"}${url}`
   : url;
+const str = (value) => String(value || "");
 
 export default function ManageAnnouncements() {
   const [activeClass, setActiveClass] = useState(localStorage.getItem("admin_class_level") || "8");
@@ -28,9 +29,7 @@ export default function ManageAnnouncements() {
   const [uploading, setUploading] = useState(false);
   const fileInputRef = React.useRef(null);
 
-  const str = (v) => String(v || "");
-
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const r = await api.get("/api/announcements", { params: { admin_view: true } });
       let filtered = r.data.items || [];
@@ -39,12 +38,12 @@ export default function ManageAnnouncements() {
       }
       setItems(filtered);
     } catch {}
-  };
+  }, [activeClass]);
 
   useEffect(() => {
     setForm((f) => ({ ...f, class_level: activeClass }));
     load();
-  }, [activeClass]);
+  }, [activeClass, load]);
 
   const handleSelectClass = (cls) => {
     setActiveClass(cls);

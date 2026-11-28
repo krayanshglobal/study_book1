@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
 import BackButton from "@/components/BackButton";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ export default function ManageClassRequests() {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       setLoading(true);
       const params = { status: "pending" };
@@ -25,11 +25,11 @@ export default function ManageClassRequests() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeClass]);
 
   useEffect(() => {
     load();
-  }, [activeClass]);
+  }, [load]);
 
   const handleSelectClass = (cls) => {
     setActiveClass(cls);

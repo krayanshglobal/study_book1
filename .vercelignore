@@ -1,0 +1,10 @@
+.emergent/
+.git/
+backend/
+memory/
+mobile/
+test_reports/
+frontend/build/
+frontend/node_modules/
+frontend/.firebase/
+

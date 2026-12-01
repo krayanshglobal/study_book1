@@ -8,11 +8,17 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/api/api_endpoints.dart';
 import '../../../core/api/dio_client.dart';
+import '../../../core/models/notification_model.dart';
 import '../../../core/models/promo_model.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../common/providers/notification_provider.dart';
 import '../../common/widgets/app_drawer.dart';
 import '../../common/widgets/shared_widgets.dart';
+
+String _formatPointValue(num points) => points % 1 == 0
+    ? points.toInt().toString()
+    : points.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
 
 // ─── countdown helpers ────────────────────────────────────────────────────────
 String _fmtCountdown(Duration d) {
@@ -95,6 +101,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
   Map? _refs;
   List _announcements = [];
   List<PromoModel> _promos = [];
+  double _testPoints = 0;
   int _activePromoIndex = 0;
   Map<String, String> _promoTimes = {};
   bool _loading = true;
@@ -149,6 +156,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     Map? referrals;
     List announcements = [];
     List<PromoModel> promos = [];
+    double testPoints = 0;
 
     // Premium endpoints are intentionally not requested for free users. Safe
     // dashboard data still loads even if any one request is unavailable.
@@ -162,6 +170,21 @@ class _State extends ConsumerState<StudentDashboardScreen> {
             queryParameters: {'class_level': user?.classLevel, 'limit': 5});
         leaderboard = response.data['items'] ?? [];
       } catch (_) {}
+      try {
+        final response = await dioClient.get(
+          ApiEndpoints.myTestResults,
+          queryParameters: const {'limit': 100},
+        );
+        final results = response.data['items'] as List? ?? const [];
+        testPoints = results.fold<double>(
+          0,
+          (sum, result) =>
+              sum + ((result as Map)['score'] as num? ?? 0).toDouble(),
+        );
+      } catch (_) {
+        // Never fall back to legacy seeded profile points.
+        testPoints = 0;
+      }
     }
     try {
       final response = await dioClient.get(ApiEndpoints.myReferrals);
@@ -185,6 +208,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
       _refs = referrals;
       _announcements = announcements;
       _promos = promos;
+      _testPoints = testPoints;
       if (_promos.isEmpty) {
         _activePromoIndex = 0;
       } else if (_activePromoIndex >= _promos.length) {
@@ -199,7 +223,13 @@ class _State extends ConsumerState<StudentDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authProvider).user;
+    final notificationState = ref.watch(notificationProvider);
     final isPremium = user?.subscriptionActive == true;
+    final dailyUnreadCount = notificationState.notifications
+        .where((notification) =>
+            notification.type == NotifType.dailyPractice &&
+            !notification.isRead)
+        .length;
     final now = DateTime.now().toUtc();
     final firstName = user?.name.split(' ').first ?? '';
     final myRank = _lb.indexWhere((x) => x['user_id'] == user?.id);
@@ -300,14 +330,19 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                     _TestScheduleCard(
                       soonest: soonest,
                       soonestStart: soonestStart,
+                      // Tests is a different stateful-shell branch. Use `go`
+                      // so the bottom navigation switches to the Tests tab
+                      // instead of stacking it over the current tab.
                       onViewSchedule: () =>
-                          context.push(isPremium ? '/tests' : '/pricing'),
+                          context.go(isPremium ? '/tests' : '/pricing'),
                     ),
                     const SizedBox(height: 16),
 
                     // ── 4b. Daily Practice Card ───────────────────────────
                     _DailyPracticeCard(
                       isPremium: isPremium,
+                      unreadCount: dailyUnreadCount,
+                      onNotificationsTap: () => context.push('/notifications'),
                       onTap: () => context
                           .push(isPremium ? '/daily-practice' : '/pricing'),
                     ),
@@ -315,7 +350,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
 
                     // ── 5. Statistics 2×2 Grid ────────────────────────────
                     _StatisticsGrid(
-                      points: user?.totalPoints ?? 0,
+                      points: _testPoints,
                       rankStr: rankStr,
                       referralCount: _refs?['count'] ?? 0,
                       referralCode: referralCode,
@@ -373,7 +408,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                     // ── 7. Your Ranking card ──────────────────────────────
                     _YourRankingCard(
                       rank: myRank >= 0 ? myRank + 1 : null,
-                      points: user?.totalPoints ?? 0,
+                      points: _testPoints,
                       isPremium: isPremium,
                       onViewAll: () =>
                           context.push(isPremium ? '/leaderboard' : '/pricing'),
@@ -506,54 +541,132 @@ class _WelcomeHeader extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 2. Compact Announcement Banner (horizontally scrollable chips)
+// 2. Featured Announcement Banner (auto-scrolling cards)
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _CompactAnnouncementBanner extends StatelessWidget {
+class _CompactAnnouncementBanner extends StatefulWidget {
   final List announcements;
   const _CompactAnnouncementBanner({required this.announcements});
 
   @override
+  State<_CompactAnnouncementBanner> createState() =>
+      _CompactAnnouncementBannerState();
+}
+
+class _CompactAnnouncementBannerState
+    extends State<_CompactAnnouncementBanner> {
+  static const _autoScrollInterval = Duration(seconds: 8);
+  late final PageController _pageController;
+  Timer? _autoScrollTimer;
+  late int _page;
+  int _activeIndex = 0;
+  bool _preloadStarted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Start far from either edge so the ticker can also be swiped backwards.
+    _page = widget.announcements.length > 1
+        ? widget.announcements.length * 1000
+        : 0;
+    _pageController = PageController(
+      initialPage: _page,
+      viewportFraction: widget.announcements.length > 1 ? 0.92 : 1,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_preloadStarted) {
+      _preloadStarted = true;
+      _preloadImagesAndStart();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _CompactAnnouncementBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.announcements.length != widget.announcements.length) {
+      _autoScrollTimer?.cancel();
+      _preloadImagesAndStart();
+    }
+  }
+
+  Future<void> _preloadImagesAndStart() async {
+    final imageUrls = widget.announcements
+        .map((item) => (item['image_url'] as String?)?.trim() ?? '')
+        .where((url) => url.isNotEmpty)
+        .toSet();
+
+    await Future.wait(
+      imageUrls.map((url) async {
+        try {
+          if (url.startsWith('/')) {
+            await _AnnouncementImage.loadInternalImage(url);
+          } else if (mounted) {
+            await precacheImage(NetworkImage(url), context);
+          }
+        } catch (_) {
+          // A failed image must not prevent the remaining announcements.
+        }
+      }),
+    );
+
+    if (mounted) _startAutoScroll();
+  }
+
+  void _startAutoScroll() {
+    _autoScrollTimer?.cancel();
+    if (widget.announcements.length <= 1) return;
+
+    _autoScrollTimer = Timer.periodic(_autoScrollInterval, (_) {
+      if (!mounted || !_pageController.hasClients) return;
+      if (!TickerMode.valuesOf(context).enabled ||
+          MediaQuery.disableAnimationsOf(context) ||
+          _pageController.position.isScrollingNotifier.value) {
+        return;
+      }
+
+      _page += 1;
+      _pageController.animateToPage(
+        _page,
+        duration: const Duration(milliseconds: 550),
+        curve: Curves.easeInOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _autoScrollTimer?.cancel();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final hasImages = announcements
-        .any((item) => (item['image_url'] as String?)?.isNotEmpty == true);
-    return Container(
-      height: hasImages ? 76 : 58,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [Color(0xFF0F1B4C), Color(0xFF1A3A8A)],
-        ),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
+    final announcements = widget.announcements;
+    return SizedBox(
+      height: 284,
+      child: Column(
         children: [
-          const SizedBox(width: 14),
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: Colors.white.withAlpha(20),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(Icons.campaign_rounded,
-                color: Colors.white, size: 16),
-          ),
-          const SizedBox(width: 10),
           Expanded(
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
+            child: PageView.builder(
+              controller: _pageController,
+              padEnds: false,
               physics: const BouncingScrollPhysics(),
-              itemCount: announcements.length,
-              separatorBuilder: (_, __) => Container(
-                width: 1,
-                margin:
-                    const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
-                color: Colors.white.withAlpha(40),
-              ),
+              onPageChanged: (page) {
+                _page = page;
+                final nextIndex = page % announcements.length;
+                if (_activeIndex != nextIndex && mounted) {
+                  setState(() => _activeIndex = nextIndex);
+                }
+              },
               itemBuilder: (context, i) {
-                final a = announcements[i];
+                final a = announcements[i % announcements.length];
                 final title = (a['title'] as String?) ?? '';
+                final body = (a['body'] as String?) ?? '';
                 final imageUrl = (a['image_url'] as String?)?.trim() ?? '';
                 final createdAt = a['created_at'] as String?;
                 String dateStr = '';
@@ -578,51 +691,241 @@ class _CompactAnnouncementBanner extends StatelessWidget {
                     dateStr = '${dt.day} ${months[dt.month]}';
                   } catch (_) {}
                 }
-                return GestureDetector(
-                  onTap: () => context.push('/dashboard'),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (imageUrl.isNotEmpty) ...[
-                          _AnnouncementImage(imageUrl: imageUrl),
-                          const SizedBox(width: 9),
-                        ],
-                        Flexible(
-                          child: Text(
-                            title,
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.white,
+                return Padding(
+                  padding: EdgeInsets.only(
+                    right: announcements.length > 1 ? 12 : 0,
+                    bottom: 6,
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () => context.push('/notifications'),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Ink(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: AppColors.slate200),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF0F1B4C).withAlpha(28),
+                              blurRadius: 18,
+                              offset: const Offset(0, 7),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(19),
+                          child: Column(
+                            children: [
+                              SizedBox(
+                                height: 190,
+                                width: double.infinity,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    if (imageUrl.isNotEmpty)
+                                      _AnnouncementImage(
+                                        imageUrl: imageUrl,
+                                        width: double.infinity,
+                                        height: 190,
+                                        borderRadius: BorderRadius.zero,
+                                        fit: BoxFit.contain,
+                                        backgroundColor:
+                                            const Color(0xFF07112F),
+                                      )
+                                    else
+                                      Container(
+                                        decoration: const BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                            colors: [
+                                              Color(0xFF0F1B4C),
+                                              Color(0xFF1E3A8A),
+                                              Color(0xFF4C1D95),
+                                            ],
+                                          ),
+                                        ),
+                                        child: Stack(
+                                          children: [
+                                            Positioned(
+                                              right: -16,
+                                              bottom: -22,
+                                              child: Icon(
+                                                Icons.campaign_rounded,
+                                                size: 150,
+                                                color:
+                                                    Colors.white.withAlpha(18),
+                                              ),
+                                            ),
+                                            const Center(
+                                              child: Icon(
+                                                Icons.campaign_rounded,
+                                                color: Colors.white,
+                                                size: 58,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    Positioned(
+                                      left: 12,
+                                      top: 12,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF0F1B4C)
+                                              .withAlpha(210),
+                                          borderRadius:
+                                              BorderRadius.circular(99),
+                                          border: Border.all(
+                                            color: Colors.white.withAlpha(55),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(
+                                              Icons.campaign_rounded,
+                                              size: 12,
+                                              color: Color(0xFFFBBF24),
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              'ANNOUNCEMENT',
+                                              style: GoogleFonts.inter(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.white,
+                                                letterSpacing: 1,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    if (dateStr.isNotEmpty)
+                                      Positioned(
+                                        right: 12,
+                                        top: 12,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 9,
+                                            vertical: 5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF0F1B4C)
+                                                .withAlpha(190),
+                                            borderRadius:
+                                                BorderRadius.circular(99),
+                                          ),
+                                          child: Text(
+                                            dateStr,
+                                            style: GoogleFonts.inter(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              Expanded(
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(14, 10, 12, 9),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Text(
+                                              title,
+                                              style: GoogleFonts.fraunces(
+                                                fontSize: 17,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppColors.navy,
+                                                height: 1.1,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                            if (body.isNotEmpty) ...[
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                body,
+                                                style: GoogleFonts.inter(
+                                                  fontSize: 11.5,
+                                                  height: 1.25,
+                                                  color: AppColors.slate500,
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          color: AppColors.navy,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: const Icon(
+                                          Icons.arrow_forward_rounded,
+                                          color: Colors.white,
+                                          size: 18,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        if (dateStr.isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          Text(
-                            dateStr,
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              color: Colors.white60,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
                   ),
                 );
               },
             ),
           ),
-          const SizedBox(width: 12),
-          const Icon(Icons.chevron_right_rounded,
-              color: Colors.white54, size: 18),
-          const SizedBox(width: 10),
+          if (announcements.length > 1) ...[
+            const SizedBox(height: 7),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(
+                announcements.length,
+                (index) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: index == _activeIndex ? 18 : 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: index == _activeIndex
+                        ? AppColors.navy
+                        : AppColors.slate300,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -635,8 +938,44 @@ class _CompactAnnouncementBanner extends StatelessWidget {
 
 class _AnnouncementImage extends StatefulWidget {
   final String imageUrl;
+  final double? width;
+  final double height;
+  final BorderRadius borderRadius;
+  final BoxFit fit;
+  final Color backgroundColor;
 
-  const _AnnouncementImage({required this.imageUrl});
+  const _AnnouncementImage({
+    required this.imageUrl,
+    this.width,
+    this.height = 48,
+    this.borderRadius = const BorderRadius.all(Radius.circular(8)),
+    this.fit = BoxFit.cover,
+    this.backgroundColor = const Color(0xFF0F1B4C),
+  });
+
+  static final Map<String, Future<Uint8List>> _internalImageCache = {};
+
+  static Future<Uint8List> loadInternalImage(String imageUrl) {
+    return _internalImageCache.putIfAbsent(imageUrl, () async {
+      try {
+        final response = await dioClient.get(
+          imageUrl,
+          options: Options(
+            responseType: ResponseType.bytes,
+            headers: const {'Accept': 'image/*'},
+          ),
+        );
+        final bytes = response.data;
+        if (bytes is Uint8List) return bytes;
+        if (bytes is List<int>) return Uint8List.fromList(bytes);
+        throw StateError(
+            'The announcement image response was not binary data.');
+      } catch (_) {
+        _internalImageCache.remove(imageUrl);
+        rethrow;
+      }
+    });
+  }
 
   @override
   State<_AnnouncementImage> createState() => _AnnouncementImageState();
@@ -650,37 +989,27 @@ class _AnnouncementImageState extends State<_AnnouncementImage> {
   @override
   void initState() {
     super.initState();
-    if (_isInternal) _internalImage = _loadInternalImage();
+    if (_isInternal) {
+      _internalImage = _AnnouncementImage.loadInternalImage(widget.imageUrl);
+    }
   }
 
   @override
   void didUpdateWidget(covariant _AnnouncementImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imageUrl != widget.imageUrl) {
-      _internalImage = _isInternal ? _loadInternalImage() : null;
+      _internalImage = _isInternal
+          ? _AnnouncementImage.loadInternalImage(widget.imageUrl)
+          : null;
     }
   }
 
-  Future<Uint8List> _loadInternalImage() async {
-    final response = await dioClient.get(
-      widget.imageUrl,
-      options: Options(
-        responseType: ResponseType.bytes,
-        headers: const {'Accept': 'image/*'},
-      ),
-    );
-    final bytes = response.data;
-    if (bytes is Uint8List) return bytes;
-    if (bytes is List<int>) return Uint8List.fromList(bytes);
-    throw StateError('The announcement image response was not binary data.');
-  }
-
   Widget _fallback() => Container(
-        width: 48,
-        height: 48,
+        width: widget.width,
+        height: widget.height,
         decoration: BoxDecoration(
-          color: Colors.white.withAlpha(24),
-          borderRadius: BorderRadius.circular(8),
+          color: widget.backgroundColor,
+          borderRadius: widget.borderRadius,
         ),
         child: const Icon(
           Icons.image_not_supported_outlined,
@@ -690,8 +1019,15 @@ class _AnnouncementImageState extends State<_AnnouncementImage> {
       );
 
   Widget _frame(Widget image) => ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: SizedBox(width: 48, height: 48, child: image),
+        borderRadius: widget.borderRadius,
+        child: ColoredBox(
+          color: widget.backgroundColor,
+          child: SizedBox(
+            width: widget.width,
+            height: widget.height,
+            child: image,
+          ),
+        ),
       );
 
   @override
@@ -699,7 +1035,8 @@ class _AnnouncementImageState extends State<_AnnouncementImage> {
     if (!_isInternal) {
       return _frame(Image.network(
         widget.imageUrl,
-        fit: BoxFit.cover,
+        fit: widget.fit,
+        gaplessPlayback: true,
         errorBuilder: (_, __, ___) => _fallback(),
       ));
     }
@@ -708,7 +1045,11 @@ class _AnnouncementImageState extends State<_AnnouncementImage> {
       future: _internalImage,
       builder: (context, snapshot) {
         if (snapshot.hasData) {
-          return _frame(Image.memory(snapshot.data!, fit: BoxFit.cover));
+          return _frame(Image.memory(
+            snapshot.data!,
+            fit: widget.fit,
+            gaplessPlayback: true,
+          ));
         }
         if (snapshot.hasError) return _fallback();
         return _frame(Container(
@@ -1142,10 +1483,14 @@ class _TestScheduleCard extends StatelessWidget {
 
 class _DailyPracticeCard extends StatelessWidget {
   final bool isPremium;
+  final int unreadCount;
+  final VoidCallback onNotificationsTap;
   final VoidCallback onTap;
 
   const _DailyPracticeCard({
     required this.isPremium,
+    required this.unreadCount,
+    required this.onNotificationsTap,
     required this.onTap,
   });
 
@@ -1206,14 +1551,24 @@ class _DailyPracticeCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'DAILY PRACTICE',
-                        style: GoogleFonts.inter(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.5,
-                          color: const Color(0xFFF59E0B),
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'DAILY PRACTICE',
+                              style: GoogleFonts.inter(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.5,
+                                color: const Color(0xFFF59E0B),
+                              ),
+                            ),
+                          ),
+                          _DailyNotificationIcon(
+                            unreadCount: unreadCount,
+                            onTap: onNotificationsTap,
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -1295,8 +1650,75 @@ class _DailyPracticeCard extends StatelessWidget {
 // 5. Statistics 2×2 Grid
 // ─────────────────────────────────────────────────────────────────────────────
 
+class _DailyNotificationIcon extends StatelessWidget {
+  final int unreadCount;
+  final VoidCallback onTap;
+
+  const _DailyNotificationIcon({
+    required this.unreadCount,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: unreadCount > 0
+          ? '$unreadCount unread Daily Practice notifications'
+          : 'Daily Practice notifications',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF7E6),
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: const Icon(
+                Icons.notifications_active_rounded,
+                size: 16,
+                color: Color(0xFFF59E0B),
+              ),
+            ),
+            if (unreadCount > 0)
+              Positioned(
+                right: -5,
+                top: -6,
+                child: Container(
+                  constraints:
+                      const BoxConstraints(minWidth: 17, minHeight: 17),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.error,
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: Text(
+                    unreadCount > 99 ? '99+' : '$unreadCount',
+                    style: GoogleFonts.inter(
+                      fontSize: 8,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _StatisticsGrid extends StatelessWidget {
-  final int points;
+  final num points;
   final String rankStr;
   final int referralCount;
   final String referralCode;
@@ -1310,6 +1732,7 @@ class _StatisticsGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pointsLabel = _formatPointValue(points);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1335,7 +1758,7 @@ class _StatisticsGrid extends StatelessWidget {
                   child: StatCard(
                     icon: Icons.emoji_events_rounded,
                     label: 'Total Points',
-                    value: '$points',
+                    value: pointsLabel,
                     iconColor: AppColors.violet,
                   ),
                 ),
@@ -1956,7 +2379,7 @@ class _TestReminderBanner extends StatelessWidget {
 class _YourRankingCard extends StatelessWidget {
   /// 1-based rank position, or null if not ranked yet.
   final int? rank;
-  final int points;
+  final num points;
   final bool isPremium;
   final VoidCallback onViewAll;
 
@@ -2146,7 +2569,7 @@ class _YourRankingCard extends StatelessWidget {
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        '$points',
+                        _formatPointValue(points),
                         style: GoogleFonts.fraunces(
                           fontSize: 32,
                           fontWeight: FontWeight.w700,

@@ -11,7 +11,7 @@ class UserModel {
   final String? referredBy;
   final bool subscriptionActive;
   final String? subscriptionExpiresAt;
-  final int totalPoints;
+  final double totalPoints;
   final String? createdAt;
   final bool phoneAuth;
 
@@ -51,7 +51,7 @@ class UserModel {
       referredBy: json['referred_by']?.toString(),
       subscriptionActive: json['subscription_active'] == true,
       subscriptionExpiresAt: json['subscription_expires_at']?.toString(),
-      totalPoints: (json['total_points'] as num?)?.toInt() ?? 0,
+      totalPoints: (json['total_points'] as num?)?.toDouble() ?? 0,
       createdAt: json['created_at']?.toString(),
       phoneAuth: json['phone_auth'] == true,
     );

@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/api/api_endpoints.dart';
 import '../../../core/api/dio_client.dart';
+import '../../../core/models/test_model.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../common/widgets/app_drawer.dart';
@@ -75,9 +76,30 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
       final res =
           await dioClient.get(ApiEndpoints.tests, queryParameters: params);
       final rawItems = (res.data['items'] as List?) ?? [];
+      List<dynamic> resultHistory = const [];
+      final user = ref.read(authProvider).user;
+      if (user != null && !user.isAdmin) {
+        try {
+          final resultResponse = await dioClient.get(
+            ApiEndpoints.myTestResults,
+            queryParameters: const {'limit': 100},
+          );
+          resultHistory = resultResponse.data['items'] as List? ?? const [];
+        } catch (_) {
+          // Keep the published test list usable with an older backend.
+        }
+      }
+      final visibleTests = mergeTestCatalogueWithResults(
+        rawItems,
+        resultHistory,
+      ).where((test) {
+        return test['is_published'] == true ||
+            test['my_attempt_id'] != null ||
+            test['my_score'] != null;
+      }).toList();
       if (mounted) {
         setState(() {
-          _tests = rawItems.where((t) => t['is_published'] == true).toList();
+          _tests = visibleTests;
           _loadingTests = false;
         });
       }
@@ -801,7 +823,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
             ),
             child: Center(
               child: Text(
-                'No published tests available for Class $_classLevel.\nSelect "Overall" above or choose another class.',
+                'No published or completed tests are available for Class $_classLevel.\nSelect "Overall" above or choose another class.',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(
                     fontSize: 13, color: AppColors.slate500, height: 1.5),
@@ -817,6 +839,8 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
               final t = _tests[i];
               final isFinal = t['test_type'] == 'final';
               final isSelected = _selectedTestId == t['_id'];
+              final isCompleted =
+                  t['my_attempt_id'] != null || t['my_score'] != null;
 
               return GestureDetector(
                 onTap: () => _onSelectTest(t['_id'], t),
@@ -909,6 +933,18 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                                 ),
                               ],
                             ),
+                            if (isCompleted) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'COMPLETED · LEADERBOARD AVAILABLE',
+                                style: GoogleFonts.inter(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: .5,
+                                  color: AppColors.success,
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 3),
                             Text(
                               '${t['total_questions'] ?? t['questions']?.length ?? 0} Questions · Duration: ${t['duration_minutes'] ?? 30} mins',

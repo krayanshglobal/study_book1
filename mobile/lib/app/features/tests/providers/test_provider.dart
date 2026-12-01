@@ -40,9 +40,18 @@ final testListProvider =
 });
 
 /// Completed tests are recorded immediately after submission so a cached test
-/// list cannot offer the same practice test again while navigation settles.
+/// list can expose its result action while navigation settles.
 final completedTestIdsProvider =
     StateProvider<Set<String>>((ref) => <String>{});
+
+bool hasSubmittedTestResult(
+  TestModel test,
+  Set<String> recentlyCompletedTestIds,
+) {
+  return test.myScore != null ||
+      test.myAttemptId != null ||
+      recentlyCompletedTestIds.contains(test.id);
+}
 
 // Live Test Attempt Controller
 class LiveTestState {

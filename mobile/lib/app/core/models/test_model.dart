@@ -1,4 +1,3 @@
-
 class TestModel {
   final String id;
   final String title;
@@ -20,6 +19,7 @@ class TestModel {
   // Student specific flags attached by API
   final double? myScore;
   final String? myAttemptId;
+  final String? mySubmittedAt;
   final bool locked;
   final bool premiumLocked;
 
@@ -42,6 +42,7 @@ class TestModel {
     this.premiumOnly = false,
     this.myScore,
     this.myAttemptId,
+    this.mySubmittedAt,
     this.locked = false,
     this.premiumLocked = false,
   });
@@ -59,17 +60,64 @@ class TestModel {
       endTime: json['end_time']?.toString() ?? '21:00',
       durationMinutes: (json['duration_minutes'] as num?)?.toInt() ?? 60,
       negativeMarking: json['negative_marking'] != false,
-      questionIds: (json['question_ids'] as List?)?.map((e) => e.toString()).toList() ?? [],
+      questionIds:
+          (json['question_ids'] as List?)?.map((e) => e.toString()).toList() ??
+              [],
       isPublished: json['is_published'] == true,
       unlockScoreRequired: (json['unlock_score_required'] as num?)?.toDouble(),
       prerequisiteTestId: json['prerequisite_test_id']?.toString(),
       premiumOnly: json['premium_only'] == true,
       myScore: (json['my_score'] as num?)?.toDouble(),
       myAttemptId: json['my_attempt_id']?.toString(),
+      mySubmittedAt: json['my_submitted_at']?.toString(),
       locked: json['locked'] == true,
       premiumLocked: json['premium_locked'] == true,
     );
   }
+}
+
+/// Combines the current test catalogue with the student's permanent result
+/// history. This keeps completed tests visible even after they are unpublished
+/// or after the app is restarted.
+List<Map<String, dynamic>> mergeTestCatalogueWithResults(
+  List<dynamic> catalogue,
+  List<dynamic> results,
+) {
+  final merged = <String, Map<String, dynamic>>{};
+
+  for (final raw in catalogue) {
+    if (raw is! Map) continue;
+    final item = Map<String, dynamic>.from(raw);
+    final id = (item['_id'] ?? item['id'])?.toString() ?? '';
+    if (id.isNotEmpty) merged[id] = item;
+  }
+
+  for (final raw in results) {
+    if (raw is! Map) continue;
+    final result = Map<String, dynamic>.from(raw);
+    final id = result['test_id']?.toString() ?? '';
+    if (id.isEmpty) continue;
+
+    final nestedRaw = result['test'];
+    final nested = nestedRaw is Map
+        ? Map<String, dynamic>.from(nestedRaw)
+        : <String, dynamic>{};
+    final current = merged[id] ?? const <String, dynamic>{};
+    final item = <String, dynamic>{...nested, ...current};
+
+    item['_id'] = id;
+    item['title'] = item['title']?.toString().isNotEmpty == true
+        ? item['title']
+        : (result['test_title'] ?? 'Completed test');
+    item['class_level'] = item['class_level'] ?? result['test_class'] ?? '';
+    item['my_score'] = result['score'];
+    item['my_attempt_id'] =
+        result['_id']?.toString() ?? result['attempt_id']?.toString();
+    item['my_submitted_at'] = result['submitted_at']?.toString();
+    merged[id] = item;
+  }
+
+  return merged.values.toList();
 }
 
 class TestAttemptResult {
@@ -97,7 +145,8 @@ class TestAttemptResult {
 
   factory TestAttemptResult.fromJson(Map<String, dynamic> json) {
     return TestAttemptResult(
-      attemptId: json['attempt_id']?.toString() ?? json['_id']?.toString() ?? '',
+      attemptId:
+          json['attempt_id']?.toString() ?? json['_id']?.toString() ?? '',
       testId: json['test_id']?.toString() ?? '',
       score: (json['score'] as num?)?.toDouble() ?? 0.0,
       percent: (json['percent'] as num?)?.toDouble() ?? 0.0,

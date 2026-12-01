@@ -20,11 +20,11 @@ class TestResultScreen extends ConsumerStatefulWidget {
 }
 
 class _TestResultScreenState extends ConsumerState<TestResultScreen> {
-  Map? _attempt;
+  Map<String, dynamic>? _attempt;
   TestModel? _test;
   List<QuestionModel> _questions = [];
-  List _leaderboard = [];
   bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
@@ -33,30 +33,45 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
   }
 
   Future<void> _load() async {
-    try {
-      final res = await Future.wait([
-        dioClient.get(ApiEndpoints.testResult(widget.testId)),
-        dioClient.get(ApiEndpoints.testLeaderboard(widget.testId)),
-      ]);
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
 
-      final data = res[0].data as Map;
-      final attempt = data['attempt'] as Map;
-      final test = data['test'] != null ? TestModel.fromJson(data['test']) : null;
-      final questions = (data['questions'] as List).map((e) => QuestionModel.fromJson(e)).toList();
-      final leaderboard = (res[1].data['items'] as List?) ?? [];
+    try {
+      final response =
+          await dioClient.get(ApiEndpoints.testResult(widget.testId));
+      final data = Map<String, dynamic>.from(response.data as Map);
+      final attempt = Map<String, dynamic>.from(data['attempt'] as Map);
+      final test = data['test'] is Map
+          ? TestModel.fromJson(
+              Map<String, dynamic>.from(data['test'] as Map),
+            )
+          : null;
+      final questions = (data['questions'] as List? ?? const [])
+          .whereType<Map>()
+          .map(
+              (item) => QuestionModel.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
 
       if (!mounted) return;
       setState(() {
         _attempt = attempt;
         _test = test;
         _questions = questions;
-        _leaderboard = leaderboard;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
       if (mounted) {
-        setState(() => _loading = false);
-        showToast(context, formatApiError(e), isError: true);
+        final message = formatApiError(e);
+        setState(() {
+          _loading = false;
+          _error = message;
+        });
+        showToast(context, message, isError: true);
       }
     }
   }
@@ -73,11 +88,14 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
     }
 
     if (_attempt == null) {
-      return const MainScaffold(
+      return MainScaffold(
         title: 'Test Result',
         showBack: true,
         parentRoute: '/tests',
-        body: EmptyState(message: 'No result data found.'),
+        body: ErrorState(
+          message: _error ?? 'No result data found.',
+          onRetry: _load,
+        ),
       );
     }
 
@@ -95,10 +113,17 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('RESULT',
-                style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 2, color: AppColors.violet)),
+                style: GoogleFonts.inter(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 2,
+                    color: AppColors.violet)),
             const SizedBox(height: 4),
             Text(_test?.title ?? 'Test Result',
-                style: GoogleFonts.fraunces(fontSize: 26, fontWeight: FontWeight.w600, color: AppColors.navy)),
+                style: GoogleFonts.fraunces(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.navy)),
             const SizedBox(height: 16),
 
             // Score Summary Card
@@ -116,31 +141,56 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
                     children: [
                       Column(
                         children: [
-                          Text('SCORE', style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.slate500)),
+                          Text('SCORE',
+                              style: GoogleFonts.inter(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.slate500)),
                           const SizedBox(height: 4),
-                          Text('${a['score']}', style: GoogleFonts.fraunces(fontSize: 28, fontWeight: FontWeight.w700, color: AppColors.navy)),
-                          Text('of ${a['total_marks']}', style: GoogleFonts.inter(fontSize: 11, color: AppColors.slate500)),
+                          Text('${a['score']}',
+                              style: GoogleFonts.fraunces(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.navy)),
+                          Text('of ${a['total_marks']}',
+                              style: GoogleFonts.inter(
+                                  fontSize: 11, color: AppColors.slate500)),
                         ],
                       ),
                       Column(
                         children: [
-                          Text('PERCENT', style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.slate500)),
+                          Text('PERCENT',
+                              style: GoogleFonts.inter(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.slate500)),
                           const SizedBox(height: 4),
                           Text('$percent%',
                               style: GoogleFonts.fraunces(
                                 fontSize: 28,
                                 fontWeight: FontWeight.w700,
-                                color: passed ? AppColors.success : AppColors.error,
+                                color: passed
+                                    ? AppColors.success
+                                    : AppColors.error,
                               )),
                         ],
                       ),
                       Column(
                         children: [
-                          Text('ACCURACY', style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.slate500)),
+                          Text('ACCURACY',
+                              style: GoogleFonts.inter(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.slate500)),
                           const SizedBox(height: 4),
                           Text('${a['correct_count']}/${a['incorrect_count']}',
-                              style: GoogleFonts.jetBrainsMono(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.navy)),
-                          Text('Correct/Wrong', style: GoogleFonts.inter(fontSize: 11, color: AppColors.slate500)),
+                              style: GoogleFonts.jetBrainsMono(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.navy)),
+                          Text('Correct/Wrong',
+                              style: GoogleFonts.inter(
+                                  fontSize: 11, color: AppColors.slate500)),
                         ],
                       ),
                     ],
@@ -152,11 +202,15 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
                       decoration: BoxDecoration(
                         color: AppColors.success.withAlpha(15),
                         borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: AppColors.success.withAlpha(40)),
+                        border:
+                            Border.all(color: AppColors.success.withAlpha(40)),
                       ),
                       child: Text(
                         'You scored above 50%. Final tests requiring this prerequisite are now unlocked.',
-                        style: GoogleFonts.inter(fontSize: 12, color: AppColors.success, fontWeight: FontWeight.w500),
+                        style: GoogleFonts.inter(
+                            fontSize: 12,
+                            color: AppColors.success,
+                            fontWeight: FontWeight.w500),
                         textAlign: TextAlign.center,
                       ),
                     ),
@@ -167,7 +221,11 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
 
             const SizedBox(height: 24),
             Text('QUESTION REVIEW',
-                style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 2, color: AppColors.navy)),
+                style: GoogleFonts.inter(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 2,
+                    color: AppColors.navy)),
             const SizedBox(height: 12),
 
             // Questions Breakdown
@@ -186,7 +244,9 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
               IconData icon = Icons.remove_circle_outline;
               Color iconColor = AppColors.slate400;
               if (answered) {
-                icon = isCorrect ? Icons.check_circle_outline : Icons.cancel_outlined;
+                icon = isCorrect
+                    ? Icons.check_circle_outline
+                    : Icons.cancel_outlined;
                 iconColor = isCorrect ? AppColors.success : AppColors.error;
               }
 
@@ -208,38 +268,50 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(q.topic.toUpperCase(),
-                              style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.violet)),
+                              style: GoogleFonts.inter(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.violet)),
                           const SizedBox(height: 4),
-                          Text('${idx + 1}. ${q.questionText}',
-                              style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.navy)),
+                          Text('${idx + 1}. ${q.displayText}',
+                              style: GoogleFonts.inter(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.navy)),
                           const SizedBox(height: 8),
-
                           if (q.qType == 'mcq') ...[
                             Text(
-                              'Correct: ${q.options != null && q.correctIndex != null && q.correctIndex! < q.options!.length ? q.options![q.correctIndex!].text : ''}',
-                              style: GoogleFonts.inter(fontSize: 13, color: AppColors.slate700),
+                              'Correct: ${q.options != null && q.correctIndex != null && q.correctIndex! < q.options!.length ? q.options![q.correctIndex!].displayText : ''}',
+                              style: GoogleFonts.inter(
+                                  fontSize: 13, color: AppColors.slate700),
                             ),
-                            if (userAnsMap['selected_index'] != null && !isCorrect) ...[
+                            if (userAnsMap['selected_index'] != null &&
+                                !isCorrect) ...[
                               const SizedBox(height: 2),
                               Text(
-                                'Your answer: ${q.options != null && userAnsMap['selected_index'] < q.options!.length ? q.options![userAnsMap['selected_index']].text : ''}',
-                                style: GoogleFonts.inter(fontSize: 13, color: AppColors.error),
+                                'Your answer: ${q.options != null && userAnsMap['selected_index'] < q.options!.length ? q.options![userAnsMap['selected_index']].displayText : ''}',
+                                style: GoogleFonts.inter(
+                                    fontSize: 13, color: AppColors.error),
                               ),
                             ],
                           ] else ...[
-                            Text('Correct: ${q.correctAnswerText ?? ''}',
-                                style: GoogleFonts.inter(fontSize: 13, color: AppColors.slate700)),
-                            if (userAnsMap['typed_answer'] != null && !isCorrect) ...[
+                            Text('Correct: ${q.displayCorrectAnswer}',
+                                style: GoogleFonts.inter(
+                                    fontSize: 13, color: AppColors.slate700)),
+                            if (userAnsMap['typed_answer'] != null &&
+                                !isCorrect) ...[
                               const SizedBox(height: 2),
                               Text('Your answer: ${userAnsMap['typed_answer']}',
-                                  style: GoogleFonts.inter(fontSize: 13, color: AppColors.error)),
+                                  style: GoogleFonts.inter(
+                                      fontSize: 13, color: AppColors.error)),
                             ],
                           ],
-
-                          if (q.explanation != null && q.explanation!.isNotEmpty) ...[
+                          if (q.explanation != null &&
+                              q.explanation!.isNotEmpty) ...[
                             const SizedBox(height: 6),
-                            Text('Explanation: ${q.explanation}',
-                                style: GoogleFonts.inter(fontSize: 12, color: AppColors.slate500)),
+                            Text('Explanation: ${q.displayExplanation}',
+                                style: GoogleFonts.inter(
+                                    fontSize: 12, color: AppColors.slate500)),
                           ],
                         ],
                       ),
@@ -248,37 +320,6 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
                 ),
               );
             }),
-
-            const SizedBox(height: 24),
-            // Leaderboard snippet
-            if (_leaderboard.isNotEmpty) ...[
-              Text('TEST LEADERBOARD',
-                  style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 2, color: AppColors.navy)),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.slate200),
-                ),
-                child: Column(
-                  children: _leaderboard.take(5).map((row) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Text('#${row['rank']}', style: GoogleFonts.jetBrainsMono(fontSize: 12, color: AppColors.slate500)),
-                          const SizedBox(width: 12),
-                          Expanded(child: Text('${row['name']}', style: GoogleFonts.inter(fontSize: 13, color: AppColors.navy))),
-                          Text('${row['percent']}%', style: GoogleFonts.jetBrainsMono(fontSize: 13, color: AppColors.blue, fontWeight: FontWeight.w600)),
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-            ],
 
             const SizedBox(height: 24),
             PrimaryButton(

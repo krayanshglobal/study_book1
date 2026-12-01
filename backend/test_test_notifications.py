@@ -9,7 +9,14 @@ from bson import ObjectId
 
 from models import TestCreate as CreateTestModel
 from models import TestUpdate as UpdateTestModel
-from routers.test_routes import create_test, test_notifications as get_test_notifications, update_test
+from routers.test_routes import (
+    create_test,
+    list_tests,
+    my_results,
+    test_notifications as get_test_notifications,
+    update_test,
+)
+from routers.auth_routes import me as current_user
 
 
 class _InsertResult:
@@ -61,7 +68,22 @@ class _Collection:
 
     @staticmethod
     def _matches(document, query):
-        return all(document.get(key) == value for key, value in query.items())
+        for key, value in query.items():
+            if key == "$or":
+                if not any(_Collection._matches(document, item) for item in value):
+                    return False
+                continue
+            if isinstance(value, dict):
+                if "$ne" in value and document.get(key) == value["$ne"]:
+                    return False
+                if "$in" in value and document.get(key) not in value["$in"]:
+                    return False
+                if "$nin" in value and document.get(key) in value["$nin"]:
+                    return False
+                continue
+            if document.get(key) != value:
+                return False
+        return True
 
     async def count_documents(self, query):
         return sum(self._matches(item, query) for item in self.documents)
@@ -113,8 +135,9 @@ class _Collection:
 
 
 class _Database:
-    def __init__(self, tests=None):
+    def __init__(self, tests=None, test_attempts=None):
         self.tests = _Collection(tests)
+        self.test_attempts = _Collection(test_attempts)
         self.questions = _Collection()
 
 
@@ -281,3 +304,205 @@ class TestPublishedTestNotifications(IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result, {"items": [], "total": 0})
+
+
+class TestCompletedTestResultVisibility(IsolatedAsyncioTestCase):
+    async def test_result_history_returns_full_test_for_legacy_ids(self):
+        import server
+
+        user_id = ObjectId()
+        test_id = ObjectId()
+        attempt_id = ObjectId()
+        db = _Database(
+            tests=[
+                {
+                    "_id": test_id,
+                    "title": "Completed History Test",
+                    "class_level": "10",
+                    "test_type": "mock",
+                    "is_published": False,
+                    "scheduled_date": "2030-02-01",
+                    "start_time": "18:00",
+                    "end_time": "19:00",
+                    "question_ids": [],
+                }
+            ],
+            test_attempts=[
+                {
+                    "_id": attempt_id,
+                    "user_id": user_id,
+                    "test_id": test_id,
+                    "submitted_at": "2030-02-01T13:00:00+00:00",
+                    "score": 0.0,
+                }
+            ],
+        )
+
+        with patch.object(server, "db", db):
+            result = await my_results(
+                limit=100,
+                skip=0,
+                user={"_id": str(user_id), "role": "student"},
+            )
+
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["items"][0]["test_id"], str(test_id))
+        self.assertEqual(result["items"][0]["user_id"], str(user_id))
+        self.assertEqual(result["items"][0]["score"], 0.0)
+        self.assertEqual(result["items"][0]["test"]["_id"], str(test_id))
+        self.assertEqual(
+            result["items"][0]["test"]["title"], "Completed History Test"
+        )
+
+    async def test_submitted_mock_stays_in_test_list_with_result_metadata(self):
+        import server
+
+        test_id = ObjectId()
+        db = _Database(
+            tests=[
+                {
+                    "_id": test_id,
+                    "title": "Completed Practice Test",
+                    "class_level": "10",
+                    "test_type": "mock",
+                    "is_published": True,
+                    "scheduled_date": "2030-02-01",
+                    "start_time": "18:00",
+                    "question_ids": [],
+                }
+            ],
+            test_attempts=[
+                {
+                    "_id": ObjectId(),
+                    "user_id": "student-1",
+                    "test_id": str(test_id),
+                    "submitted_at": "2030-02-01T13:00:00+00:00",
+                    "score": 8.0,
+                }
+            ],
+        )
+
+        with patch.object(server, "db", db):
+            result = await list_tests(
+                class_level=None,
+                test_type=None,
+                premium=None,
+                start_from=None,
+                start_to=None,
+                limit=50,
+                skip=0,
+                user={
+                    "_id": "student-1",
+                    "role": "student",
+                    "class_level": "10",
+                    "subscription_active": True,
+                },
+            )
+
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(len(result["items"]), 1)
+        self.assertEqual(result["items"][0]["_id"], str(test_id))
+        self.assertEqual(result["items"][0]["my_score"], 8.0)
+        self.assertIsNotNone(result["items"][0]["my_attempt_id"])
+
+    async def test_submitted_result_remains_visible_after_test_is_unpublished(self):
+        import server
+
+        test_id = ObjectId()
+        attempt_id = ObjectId()
+        db = _Database(
+            tests=[
+                {
+                    "_id": test_id,
+                    "title": "Archived Class Test",
+                    "class_level": "10",
+                    "test_type": "final",
+                    "is_published": False,
+                    "scheduled_date": "2030-02-01",
+                    "start_time": "18:00",
+                    "question_ids": [],
+                }
+            ],
+            test_attempts=[
+                {
+                    "_id": attempt_id,
+                    "user_id": "student-1",
+                    # Legacy attempts may contain an ObjectId instead of a string.
+                    "test_id": test_id,
+                    "submitted_at": "2030-02-01T13:00:00+00:00",
+                    "score": 0.0,
+                }
+            ],
+        )
+
+        with patch.object(server, "db", db):
+            result = await list_tests(
+                class_level=None,
+                test_type=None,
+                premium=None,
+                start_from=None,
+                start_to=None,
+                limit=50,
+                skip=0,
+                user={
+                    "_id": "student-1",
+                    "role": "student",
+                    "class_level": "10",
+                    "subscription_active": True,
+                },
+            )
+
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(len(result["items"]), 1)
+        self.assertEqual(result["items"][0]["my_score"], 0.0)
+        self.assertEqual(result["items"][0]["my_attempt_id"], str(attempt_id))
+
+
+class TestTestBasedDashboardPoints(IsolatedAsyncioTestCase):
+    async def test_points_are_sum_of_submitted_mock_and_final_scores(self):
+        import server
+
+        user_id = ObjectId()
+        db = _Database(
+            test_attempts=[
+                {
+                    "_id": ObjectId(),
+                    "user_id": str(user_id),
+                    "test_id": str(ObjectId()),
+                    "submitted_at": "2030-02-01T13:00:00+00:00",
+                    "score": 8.0,
+                },
+                {
+                    "_id": ObjectId(),
+                    # Verify legacy ObjectId user IDs are included too.
+                    "user_id": user_id,
+                    "test_id": str(ObjectId()),
+                    "submitted_at": "2030-02-02T13:00:00+00:00",
+                    "score": 6.75,
+                },
+                {
+                    "_id": ObjectId(),
+                    "user_id": str(user_id),
+                    "test_id": str(ObjectId()),
+                    "submitted_at": None,
+                    "score": 50.0,
+                },
+                {
+                    "_id": ObjectId(),
+                    "user_id": str(ObjectId()),
+                    "test_id": str(ObjectId()),
+                    "submitted_at": "2030-02-02T13:00:00+00:00",
+                    "score": 100.0,
+                },
+            ]
+        )
+        user = {
+            "_id": str(user_id),
+            "role": "student",
+            "total_points": 250,
+        }
+
+        with patch.object(server, "db", db):
+            result = await current_user(user=user)
+
+        self.assertEqual(result["total_points"], 14.75)

@@ -26,6 +26,7 @@ import Profile from "@/pages/Profile";
 import MyAnalytics from "@/pages/MyAnalytics";
 import Explorer from "@/pages/Explorer";
 import DailyPractice from "@/pages/DailyPractice";
+import PrivacyPolicy from "@/pages/PrivacyPolicy";
 
 import AdminDashboard from "@/pages/admin/AdminDashboard";
 import AdminReferrals from "@/pages/admin/AdminReferrals";
@@ -63,6 +64,7 @@ function App() {
           <Route path="/register" element={<Layout><Register /></Layout>} />
           <Route path="/forgot-password" element={<Layout><ForgotPassword /></Layout>} />
           <Route path="/reset-password" element={<Layout><ResetPassword /></Layout>} />
+          <Route path="/privacy-policy" element={<Layout><PrivacyPolicy /></Layout>} />
 
           {/* Student */}
           <Route path="/dashboard" element={<ProtectedRoute><Layout><DashboardRouter /></Layout></ProtectedRoute>} />

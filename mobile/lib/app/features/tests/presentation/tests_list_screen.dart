@@ -63,8 +63,23 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
       if (_classLevel != null) params['class_level'] = _classLevel;
       final r = await dioClient.get(ApiEndpoints.tests,
           queryParameters: params.isNotEmpty ? params : null);
-      final list =
-          (r.data['items'] as List).map((e) => TestModel.fromJson(e)).toList();
+      final catalogue = r.data['items'] as List? ?? const [];
+      List<dynamic> resultHistory = const [];
+      final user = ref.read(authProvider).user;
+      if (user != null && !user.isAdmin) {
+        try {
+          final resultResponse = await dioClient.get(
+            ApiEndpoints.myTestResults,
+            queryParameters: const {'limit': 100},
+          );
+          resultHistory = resultResponse.data['items'] as List? ?? const [];
+        } catch (_) {
+          // The catalogue still works when connected to an older backend.
+        }
+      }
+      final list = mergeTestCatalogueWithResults(catalogue, resultHistory)
+          .map(TestModel.fromJson)
+          .toList();
       if (mounted) {
         setState(() {
           _items = list;
@@ -82,9 +97,13 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
   @override
   Widget build(BuildContext context) {
     final completedTestIds = ref.watch(completedTestIdsProvider);
-    final visibleItems = _items
-        .where((test) =>
-            test.testType != 'mock' || !completedTestIds.contains(test.id))
+    final completed = _items
+        .where((test) => hasSubmittedTestResult(test, completedTestIds))
+        .toList()
+      ..sort(
+          (a, b) => (b.mySubmittedAt ?? '').compareTo(a.mySubmittedAt ?? ''));
+    final available = _items
+        .where((test) => !hasSubmittedTestResult(test, completedTestIds))
         .toList();
 
     return MainScaffold(
@@ -118,30 +137,73 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
                           fontSize: 13, color: AppColors.slate500),
                     ),
                     const SizedBox(height: 20),
-                    if (visibleItems.isEmpty)
+                    if (available.isEmpty && completed.isEmpty)
                       const EmptyState(
                         message: 'No tests published yet. Check back soon!',
                         icon: Icons.assignment_outlined,
                       )
-                    else
-                      ...visibleItems.map((t) => _TestCard(test: t)),
+                    else ...[
+                      if (available.isNotEmpty) ...[
+                        _sectionHeading('AVAILABLE TESTS'),
+                        const SizedBox(height: 10),
+                        ...available.map((t) => _TestCard(
+                              test: t,
+                              recentlyCompleted:
+                                  completedTestIds.contains(t.id),
+                            )),
+                      ],
+                      if (completed.isNotEmpty) ...[
+                        if (available.isNotEmpty) const SizedBox(height: 8),
+                        _sectionHeading('COMPLETED TESTS'),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Your submitted tests stay here so you can view the result at any time.',
+                          style: GoogleFonts.inter(
+                              fontSize: 12, color: AppColors.slate500),
+                        ),
+                        const SizedBox(height: 10),
+                        ...completed.map((t) => _TestCard(
+                              test: t,
+                              recentlyCompleted:
+                                  completedTestIds.contains(t.id),
+                            )),
+                      ],
+                    ],
                   ],
                 ),
               ),
             ),
     );
   }
+
+  Widget _sectionHeading(String title) => Text(
+        title,
+        style: GoogleFonts.inter(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.8,
+          color: AppColors.slate500,
+        ),
+      );
 }
 
 class _TestCard extends StatelessWidget {
   final TestModel test;
-  const _TestCard({required this.test});
+  final bool recentlyCompleted;
+
+  const _TestCard({
+    required this.test,
+    this.recentlyCompleted = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final live = _isLiveNow(test);
     final past = _isPast(test);
-    final submitted = test.myScore != null;
+    final submitted = hasSubmittedTestResult(
+      test,
+      recentlyCompleted ? {test.id} : const <String>{},
+    );
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -205,6 +267,22 @@ class _TestCard extends StatelessWidget {
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
                           color: Colors.white)),
+                ),
+              ],
+              if (submitted) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withAlpha(24),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text('COMPLETED',
+                      style: GoogleFonts.inter(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.success)),
                 ),
               ],
               const Spacer(),
@@ -285,14 +363,15 @@ class _TestCard extends StatelessWidget {
               if (submitted) ...[
                 Row(
                   children: [
-                    Text('Your score: ',
+                    Text(test.myScore != null ? 'Your score: ' : 'Result ready',
                         style: GoogleFonts.inter(
                             fontSize: 13, color: AppColors.slate500)),
-                    Text('${test.myScore}',
-                        style: GoogleFonts.inter(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navy)),
+                    if (test.myScore != null)
+                      Text('${test.myScore}',
+                          style: GoogleFonts.inter(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.navy)),
                   ],
                 ),
                 OutlinedButton(

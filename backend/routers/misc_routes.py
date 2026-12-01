@@ -177,8 +177,11 @@ async def leaderboard(
         effective_class_level = test_class_level
 
         # Fetch all submitted attempts for this test
+        test_id_variants = [test_id]
+        if ObjectId.is_valid(test_id):
+            test_id_variants.append(ObjectId(test_id))
         attempts_cursor = db.test_attempts.find(
-            {"test_id": test_id, "submitted_at": {"$ne": None}}
+            {"test_id": {"$in": test_id_variants}, "submitted_at": {"$ne": None}}
         )
         attempts = await attempts_cursor.to_list(1000)
 
@@ -200,7 +203,7 @@ async def leaderboard(
         # Combine
         items = []
         for a in attempts:
-            uid = a["user_id"]
+            uid = str(a["user_id"])
             u = user_map.get(uid)
             if u:
                 items.append({
@@ -231,7 +234,7 @@ async def leaderboard(
 
         attempts_cursor = db.test_attempts.find({"submitted_at": {"$ne": None}})
         async for a in attempts_cursor:
-            uid = a.get("user_id")
+            uid = str(a.get("user_id") or "")
             if uid in user_scores:
                 user_scores[uid] += float(a.get("score", 0.0))
 

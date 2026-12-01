@@ -24,6 +24,7 @@ class ApiEndpoints {
 
   // Tests
   static const String tests = '/api/tests';
+  static const String myTestResults = '/api/tests/my-results';
   static const String upcomingTests = '/api/tests/upcoming';
   static const String testNotifications = '/api/tests/notifications';
   static String testDetail(String id) => '/api/tests/$id';

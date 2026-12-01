@@ -1,3 +1,43 @@
+String questionHtmlToPlainText(Object? value) {
+  var text = value?.toString() ?? '';
+  if (!text.contains('<') && !text.contains('&')) return text.trim();
+
+  text = text
+      .replaceAll(RegExp(r'<\s*br\s*/?\s*>', caseSensitive: false), '\n')
+      .replaceAll(
+          RegExp(r'</\s*(p|div|li|h[1-6]|tr)\s*>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'<\s*li(?:\s[^>]*)?>', caseSensitive: false), '• ')
+      .replaceAll(RegExp(r'<[^>]+>', multiLine: true), '')
+      .replaceAll(RegExp(r'<!--[\s\S]*?-->'), '');
+
+  const namedEntities = {
+    '&nbsp;': ' ',
+    '&amp;': '&',
+    '&lt;': '<',
+    '&gt;': '>',
+    '&quot;': '"',
+    '&#39;': "'",
+    '&apos;': "'",
+  };
+  namedEntities.forEach((entity, replacement) {
+    text = text.replaceAll(entity, replacement);
+  });
+  text = text.replaceAllMapped(RegExp(r'&#(x[0-9a-fA-F]+|\d+);'), (match) {
+    final raw = match.group(1)!;
+    final code = raw.toLowerCase().startsWith('x')
+        ? int.tryParse(raw.substring(1), radix: 16)
+        : int.tryParse(raw);
+    return code == null ? match.group(0)! : String.fromCharCode(code);
+  });
+
+  return text
+      .split('\n')
+      .map((line) => line.replaceAll(RegExp(r'[ \t]+'), ' ').trim())
+      .where((line) => line.isNotEmpty)
+      .join('\n')
+      .trim();
+}
+
 class QuestionOption {
   final String label;
   final String text;
@@ -12,6 +52,8 @@ class QuestionOption {
   }
 
   Map<String, dynamic> toJson() => {'label': label, 'text': text};
+
+  String get displayText => questionHtmlToPlainText(text);
 }
 
 class QuestionModel {
@@ -73,6 +115,10 @@ class QuestionModel {
     }
     return urls;
   }
+
+  String get displayText => questionHtmlToPlainText(questionText);
+  String get displayExplanation => questionHtmlToPlainText(explanation);
+  String get displayCorrectAnswer => questionHtmlToPlainText(correctAnswerText);
 
   factory QuestionModel.fromJson(Map<String, dynamic> json) {
     final rawOptions = json['options'];

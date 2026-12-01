@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Trophy, Medal, Crown, Lock, ArrowRight, ChevronRight, GraduationCap, FileText, RotateCcw, Pencil } from "lucide-react";
+import { Trophy, Medal, Crown, Lock, ArrowRight, ChevronRight, GraduationCap, FileText, RotateCcw, Pencil, Search, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -68,6 +68,7 @@ export default function Leaderboard() {
   const [releaseLoading, setReleaseLoading] = useState(false);
   const [editingRank, setEditingRank] = useState(null);
   const [rankEdit, setRankEdit] = useState({ score: 0, total_marks: 0, total_points: 0, submitted: true });
+  const [searchQuery, setSearchQuery] = useState("");
 
   // Fetch published tests when class changes
   useEffect(() => {
@@ -165,14 +166,25 @@ export default function Leaderboard() {
   }
 
   const selectedTest = tests.find((t) => t._id === selectedTestId);
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredRankings = items
+    .map((row, index) => ({ row, rank: index + 1 }))
+    .filter(({ row }) => {
+      if (!normalizedSearch) return true;
+      return [row.name, row.student_id, row.email]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(normalizedSearch));
+    });
 
   const handleSelectClass = (cls) => {
     setClassLevel(cls);
+    setSearchQuery("");
     setStep(2);
   };
 
   const handleSelectTest = (tId) => {
     setSelectedTestId(tId);
+    setSearchQuery("");
     setStep(3);
   };
 
@@ -459,12 +471,48 @@ export default function Leaderboard() {
                   : "No student submissions found for this test yet."}
               </div>
             ) : (
-              <div className="mt-8 rounded-3xl bg-white border border-slate-200 overflow-hidden shadow-sm">
+              <>
+                <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="relative w-full sm:max-w-md">
+                    <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <Input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(event) => setSearchQuery(event.target.value)}
+                      placeholder="Search by student name or ID"
+                      aria-label="Search leaderboard students"
+                      data-testid="leaderboard-search"
+                      className="h-11 rounded-full bg-white pl-11 pr-10 shadow-sm"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        aria-label="Clear leaderboard search"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-xs text-[#64748B]">
+                    {normalizedSearch
+                      ? `${filteredRankings.length} of ${items.length} students`
+                      : `${items.length} student${items.length === 1 ? "" : "s"}`}
+                  </div>
+                </div>
+
+                {filteredRankings.length === 0 ? (
+                  <div className="mt-4 p-10 text-center bg-white rounded-3xl border border-slate-200 text-[#64748B]">
+                    No students match “{searchQuery.trim()}”.
+                  </div>
+                ) : (
+              <div className="mt-4 rounded-3xl bg-white border border-slate-200 overflow-hidden shadow-sm">
                 <div className="p-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-xs font-semibold uppercase text-slate-500 px-6">
                   <span>Student Rank</span>
                   <span>Score / Points</span>
                 </div>
-                {items.map((r, i) => {
+                {filteredRankings.map(({ row: r, rank }, i) => {
                   const isMe = r.user_id === user?._id;
                   return (
                     <motion.div
@@ -478,20 +526,20 @@ export default function Leaderboard() {
                     >
                       <div className="flex items-center gap-4">
                         <div className="w-8 text-center font-mono font-bold text-sm text-[#0F1B4C]">
-                          {i === 0 ? (
+                          {rank === 1 ? (
                             <div className="w-8 h-8 rounded-full bg-amber-100 grid place-items-center text-amber-600 mx-auto">
                               <Crown size={18} />
                             </div>
-                          ) : i === 1 ? (
+                          ) : rank === 2 ? (
                             <div className="w-8 h-8 rounded-full bg-slate-200 grid place-items-center text-slate-600 mx-auto">
                               <Medal size={18} />
                             </div>
-                          ) : i === 2 ? (
+                          ) : rank === 3 ? (
                             <div className="w-8 h-8 rounded-full bg-amber-700/20 grid place-items-center text-amber-800 mx-auto">
                               <Trophy size={16} />
                             </div>
                           ) : (
-                            `#${i + 1}`
+                            `#${rank}`
                           )}
                         </div>
 
@@ -519,6 +567,8 @@ export default function Leaderboard() {
                   );
                 })}
               </div>
+                )}
+              </>
             )}
           </motion.div>
         )}

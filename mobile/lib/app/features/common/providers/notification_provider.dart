@@ -13,7 +13,7 @@ import '../../../core/models/notification_model.dart';
 // Aggregates notifications from existing APIs:
 //   /api/announcements     → NotifType.announcement
 //   /api/tests/notifications → NotifType.testReminder
-//   /api/questions (daily) → NotifType.dailyPractice
+//   /api/students/daily-practice → NotifType.dailyPractice
 //
 // Read state is persisted locally via shared_preferences so the badge count
 // and unread indicators survive app restarts without any backend changes.
@@ -82,7 +82,10 @@ class NotificationNotifier extends StateNotifier<NotificationState> {
       // ── Announcements ────────────────────────────────────────────────────
       try {
         final resp = await dioClient.get(ApiEndpoints.announcements);
-        final items = (resp.data as List?) ?? [];
+        final responseData = resp.data;
+        final items = responseData is Map
+            ? (responseData['items'] as List? ?? const [])
+            : (responseData as List? ?? const []);
         for (final item in items) {
           final id = 'ann_${item['_id'] ?? item['id']}';
           String ts = item['created_at'] ?? DateTime.now().toIso8601String();
@@ -130,37 +133,40 @@ class NotificationNotifier extends StateNotifier<NotificationState> {
 
       // ── Daily Practice Questions → Notifications ────────────────────
       try {
-        final resp = await dioClient.get(
-          ApiEndpoints.questions,
-          queryParameters: const {'category': 'daily_24h', 'limit': 100},
-        );
+        final resp = await dioClient.get(ApiEndpoints.dailyPractice);
         final responseData = resp.data;
         final items = responseData is Map
-            ? (responseData['items'] as List? ?? const [])
-            : (responseData as List? ?? const []);
-        for (final item in items) {
-          final questionId = item['_id'] ?? item['id'];
-          if (questionId == null) continue;
-          final id = 'daily_$questionId';
-          final topic = item['topic']?.toString().trim();
-          final number = item['question_number']?.toString().trim();
-          final detail = [
-            if (number != null && number.isNotEmpty) 'Question $number',
-            if (topic != null && topic.isNotEmpty) topic,
-          ].join(' • ');
+            ? (responseData['questions'] as List? ?? const [])
+            : const [];
+
+        if (items.isNotEmpty) {
+          final timestamps = items
+              .map((item) => _parseDate(
+                    item['published_at']?.toString() ??
+                        item['updated_at']?.toString() ??
+                        item['created_at']?.toString() ??
+                        DateTime.now().toIso8601String(),
+                  ))
+              .toList()
+            ..sort((a, b) => b.compareTo(a));
+          final newestTimestamp = timestamps.first;
+          final newestUtc = newestTimestamp.toUtc();
+          final batchDate = '${newestUtc.year.toString().padLeft(4, '0')}-'
+              '${newestUtc.month.toString().padLeft(2, '0')}-'
+              '${newestUtc.day.toString().padLeft(2, '0')}';
+          final id = 'daily_batch_$batchDate';
+          final total = responseData is Map && responseData['total'] is num
+              ? (responseData['total'] as num).toInt()
+              : items.length;
+          final questionLabel = total == 1 ? 'question is' : 'questions are';
+
           notifs.add(AppNotification(
             id: id,
             type: NotifType.dailyPractice,
             title: 'New Daily Practice Available',
-            body: detail.isEmpty
-                ? 'A new daily question is ready. Tap to practise now.'
-                : '$detail is ready. Tap to practise now.',
-            timestamp: _parseDate(
-              item['published_at']?.toString() ??
-                  item['updated_at']?.toString() ??
-                  item['created_at']?.toString() ??
-                  DateTime.now().toIso8601String(),
-            ),
+            body: '$total daily practice $questionLabel ready. '
+                'Tap to practise now.',
+            timestamp: newestTimestamp,
             isRead: readIds.contains(id),
           ));
         }

@@ -213,4 +213,3 @@ class TestFilteringBulkAndPremiumAccess(IsolatedAsyncioTestCase):
                     user={"role": "student", "class_level": "10", "subscription_active": False},
                 )
         self.assertEqual(error.exception.status_code, 402)
-

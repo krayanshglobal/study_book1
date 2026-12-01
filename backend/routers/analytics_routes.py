@@ -165,10 +165,19 @@ async def student_analytics(user=Depends(require_premium)):
     topic_stats: dict = defaultdict(lambda: {"correct": 0, "total": 0})
     recent_scores = []
     total_attempts = 0
+    cumulative_test_score = 0.0
+    user_id = str(user["_id"])
+    user_id_variants = [user_id]
+    if ObjectId.is_valid(user_id):
+        user_id_variants.append(ObjectId(user_id))
     async for att in db.test_attempts.find(
-        {"user_id": user["_id"], "submitted_at": {"$ne": None}}
+        {
+            "user_id": {"$in": user_id_variants},
+            "submitted_at": {"$ne": None},
+        }
     ).sort("submitted_at", -1):
         total_attempts += 1
+        cumulative_test_score += float(att.get("score", 0) or 0)
         if len(recent_scores) < 8:
             t = None
             if ObjectId.is_valid(att.get("test_id", "")):
@@ -203,7 +212,7 @@ async def student_analytics(user=Depends(require_premium)):
     return {
         "overall_accuracy": overall_pct,
         "total_attempts": total_attempts,
-        "total_points": user.get("total_points", 0),
+        "total_points": round(cumulative_test_score, 2),
         "topics": topics,
         "strengths": strengths,
         "weaknesses": weaknesses,
@@ -215,70 +224,58 @@ async def student_analytics(user=Depends(require_premium)):
 @router.get("/api/students/daily-practice")
 async def daily_practice(user=Depends(require_premium)):
     """
-    Returns today's 10 practice questions for the student's class level.
-    Same set for the entire day (date-seeded random). Also returns
-    which ones are already attempted and the student's current streak.
+    Returns the newest 10 active practice questions for the student's class.
+    The ordered question list is canonical for the response and includes only
+    today's attempts, so question cards and summary counts cannot disagree.
     """
     from server import db
-    import random, hashlib
     from question_lifecycle import expire_daily_questions
 
     await expire_daily_questions(db)
 
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     class_level = user.get("class_level")
     if not class_level:
-        return {"questions": [], "attempted_ids": [], "streak": 0, "completed": False}
-
-    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
-    # ── Collect eligible daily 24h questions (past 24h only) ─────────────
-    cutoff_24h = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
-    daily_uploaded_ids = [str(q["_id"]) async for q in db.questions.find(
-        {
-            "class_level": str(class_level),
-            "category": "daily_24h",
-            "$or": [
-                {"created_at": {"$gte": cutoff_24h}},
-                {"published_at": {"$gte": cutoff_24h}},
-                {"updated_at": {"$gte": cutoff_24h}},
-            ]
-        },
-        {"_id": 1}
-    )]
-
-    if not daily_uploaded_ids:
         return {
             "questions": [],
             "attempted_map": {},
             "attempted_ids": [],
+            "attended_questions": [],
             "total": 0,
+            "answered": 0,
+            "left": 0,
+            "streak": 0,
+            "completed": False,
+            "date": today_str,
+        }
+
+    # ── Collect eligible daily 24h questions (past 24h only) ─────────────
+    cutoff_24h = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    daily_cursor = db.questions.find({
+        "class_level": str(class_level),
+        "category": "daily_24h",
+        "$or": [
+            {"created_at": {"$gte": cutoff_24h}},
+            {"published_at": {"$gte": cutoff_24h}},
+            {"updated_at": {"$gte": cutoff_24h}},
+        ],
+    }).sort("_id", -1).limit(10)
+    daily_docs = [q async for q in daily_cursor]
+    daily_ids = [str(q["_id"]) for q in daily_docs]
+
+    if not daily_ids:
+        return {
+            "questions": [],
+            "attempted_map": {},
+            "attempted_ids": [],
+            "attended_questions": [],
+            "total": 0,
+            "answered": 0,
+            "left": 0,
             "completed": False,
             "streak": 0,
             "date": today_str,
         }
-
-    daily_ids = daily_uploaded_ids[:10]
-
-    # ── Fetch full question docs (hide correct answer) ──────────────────
-    oid_list = [ObjectId(i) for i in daily_ids]
-    questions = []
-    async for q in db.questions.find({"_id": {"$in": oid_list}}):
-        doc = {
-            "_id": str(q["_id"]),
-            "question_text": q.get("question_text", ""),
-            "q_type": q.get("q_type", "mcq"),
-            "options": q.get("options"),
-            "positive_marks": q.get("positive_marks", 1.0),
-            "negative_marks": q.get("negative_marks", 0.25),
-            "difficulty": q.get("difficulty", "medium"),
-            "topic": q.get("topic", ""),
-            "image_url": q.get("image_url"),
-        }
-        questions.append(doc)
-
-    # Preserve the seeded order
-    order = {qid: i for i, qid in enumerate(daily_ids)}
-    questions.sort(key=lambda x: order.get(x["_id"], 99))
 
     # ── Which ones has this student already attempted today? ────────────
     attempted = await db.question_attempts.find(
@@ -288,24 +285,83 @@ async def daily_practice(user=Depends(require_premium)):
             "selected_index": 1, "typed_answer": 1, "solved_at": 1,
         }
     ).to_list(length=10)
-    attempted_map = {a["question_id"]: a.get("is_correct") for a in attempted}
-    attempted_ids = list(attempted_map.keys())
-    completed = len(attempted_ids) >= len(daily_ids)
-
-    attempted_oids = []
-    for attempt in attempted:
-        try:
-            attempted_oids.append(ObjectId(attempt["question_id"]))
-        except Exception:
-            pass
-    question_map = {
-        str(item["_id"]): item
-        async for item in db.questions.find({"_id": {"$in": attempted_oids}})
+    attempts_by_id = {a["question_id"]: a for a in attempted}
+    attempted_ids = [qid for qid in daily_ids if qid in attempts_by_id]
+    attempted_map = {
+        qid: attempts_by_id[qid].get("is_correct") for qid in attempted_ids
     }
+    answered = len(attempted_ids)
+    total = len(daily_ids)
+    left = max(total - answered, 0)
+    completed = total > 0 and left == 0
+
+    def normalise_options(question):
+        raw_options = question.get("options")
+        options = []
+        if isinstance(raw_options, list):
+            for index, option in enumerate(raw_options):
+                if isinstance(option, dict):
+                    text = option.get("text", option.get("value", ""))
+                    label = option.get("label") or chr(65 + index)
+                else:
+                    text = option
+                    label = chr(65 + index)
+                if text is not None and str(text).strip():
+                    options.append({"label": str(label), "text": str(text)})
+        elif isinstance(raw_options, dict):
+            for index, (label, text) in enumerate(raw_options.items()):
+                if text is not None and str(text).strip():
+                    options.append({
+                        "label": str(label) or chr(65 + index),
+                        "text": str(text),
+                    })
+        if not options:
+            for index, key in enumerate(("option_a", "option_b", "option_c", "option_d")):
+                text = question.get(key)
+                if text is not None and str(text).strip():
+                    options.append({"label": chr(65 + index), "text": str(text)})
+        return options or None
+
+    question_map = {str(item["_id"]): item for item in daily_docs}
+    questions = []
+    for qid in daily_ids:
+        item = question_map[qid]
+        options = normalise_options(item)
+        attempt = attempts_by_id.get(qid)
+        attempt_payload = None
+        if attempt:
+            attempt_payload = {
+                "correct": bool(attempt.get("is_correct")),
+                "selected_index": attempt.get("selected_index"),
+                "typed_answer": attempt.get("typed_answer"),
+                "points_earned": attempt.get("points_earned", 0),
+                "solved_at": attempt.get("solved_at"),
+                "correct_index": item.get("correct_index"),
+                "correct_answer_text": item.get("correct_answer_text"),
+                "explanation": item.get("explanation"),
+            }
+        created_by = item.get("created_by")
+        questions.append({
+            "_id": qid,
+            "subject": item.get("subject", "maths"),
+            "class_level": str(item.get("class_level") or class_level),
+            "topic": item.get("topic", ""),
+            "question_text": item.get("question_text", ""),
+            "q_type": item.get("q_type", "mcq"),
+            "options": options,
+            "positive_marks": item.get("positive_marks", 1.0),
+            "negative_marks": item.get("negative_marks", 0.25),
+            "difficulty": item.get("difficulty", "medium"),
+            "image_url": item.get("image_url"),
+            "created_by": str(created_by) if created_by is not None else None,
+            "created_at": item.get("created_at"),
+            "attempt": attempt_payload,
+        })
+
     attended_questions = []
     for attempt in sorted(attempted, key=lambda item: item.get("solved_at", ""), reverse=True):
         item = question_map.get(attempt.get("question_id"), {})
-        options = item.get("options") or []
+        options = normalise_options(item) or []
         selected_index = attempt.get("selected_index")
         user_answer = attempt.get("typed_answer")
         if not user_answer and isinstance(selected_index, int) and 0 <= selected_index < len(options):
@@ -356,7 +412,9 @@ async def daily_practice(user=Depends(require_premium)):
         "attempted_map": attempted_map,
         "attempted_ids": attempted_ids,
         "attended_questions": attended_questions,
-        "total": len(daily_ids),
+        "total": total,
+        "answered": answered,
+        "left": left,
         "completed": completed,
         "streak": streak,
         "date": today_str,

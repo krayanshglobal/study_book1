@@ -27,6 +27,24 @@ def _safe_oid(val: str, field: str = "ID") -> ObjectId:
         raise HTTPException(status_code=400, detail=f"Invalid {field} format")
 
 
+def _test_id_variants(val) -> list:
+    """Match attempts written with either the current string ID or legacy ObjectId."""
+    raw = str(val)
+    variants = [raw]
+    if ObjectId.is_valid(raw):
+        variants.append(ObjectId(raw))
+    return variants
+
+
+def _user_id_variants(val) -> list:
+    """Match attempts written with either the current string ID or legacy ObjectId."""
+    raw = str(val)
+    variants = [raw]
+    if ObjectId.is_valid(raw):
+        variants.append(ObjectId(raw))
+    return variants
+
+
 def _parse_scheduled(test: dict) -> tuple:
     """Return (start_dt, end_dt) timezone-aware IST datetimes for a test."""
     date_str = test.get("start_date") or test.get("scheduled_date")
@@ -98,27 +116,26 @@ async def list_tests(
     from server import db
     q: dict = {}
     if user["role"] == "student":
-        q["is_published"] = True
-        if user.get("class_level"):
-            q["class_level"] = user["class_level"]
-
-        # Once a student submits a practice/mock test, it is complete and
-        # should not be offered again when the test list is reopened.
+        # Keep submitted tests in the student's history even if an admin later
+        # unpublishes them. Otherwise the persisted result still exists but the
+        # mobile app has no test card from which to open it.
         submitted_test_ids = []
         async for attempt in db.test_attempts.find(
-            {"user_id": user["_id"], "submitted_at": {"$ne": None}},
+            {
+                "user_id": {"$in": _user_id_variants(user["_id"])},
+                "submitted_at": {"$ne": None},
+            },
             {"test_id": 1},
         ):
-            test_id = attempt.get("test_id")
-            if isinstance(test_id, ObjectId):
-                submitted_test_ids.append(test_id)
-            elif ObjectId.is_valid(str(test_id or "")):
-                submitted_test_ids.append(ObjectId(str(test_id)))
+            raw_test_id = attempt.get("test_id")
+            if ObjectId.is_valid(str(raw_test_id or "")):
+                submitted_test_ids.append(ObjectId(str(raw_test_id)))
+
+        q["$or"] = [{"is_published": True}]
         if submitted_test_ids:
-            q["$or"] = [
-                {"test_type": {"$ne": "mock"}},
-                {"_id": {"$nin": submitted_test_ids}},
-            ]
+            q["$or"].append({"_id": {"$in": submitted_test_ids}})
+        if user.get("class_level"):
+            q["class_level"] = user["class_level"]
     else:
         if class_level:
             q["class_level"] = class_level
@@ -143,7 +160,9 @@ async def list_tests(
     if user["role"] == "student":
         for t in items:
             attempt = await db.test_attempts.find_one({
-                "user_id": user["_id"], "test_id": t["_id"], "submitted_at": {"$ne": None}
+                "user_id": {"$in": _user_id_variants(user["_id"])},
+                "test_id": {"$in": _test_id_variants(t["_id"])},
+                "submitted_at": {"$ne": None},
             })
             t["my_score"] = attempt.get("score") if attempt else None
             t["my_attempt_id"] = str(attempt["_id"]) if attempt else None
@@ -171,7 +190,10 @@ async def upcoming(user=Depends(get_current_user)):
     if user.get("role") == "student":
         submitted_test_ids = []
         async for attempt in db.test_attempts.find(
-            {"user_id": user["_id"], "submitted_at": {"$ne": None}},
+            {
+                "user_id": {"$in": _user_id_variants(user["_id"])},
+                "submitted_at": {"$ne": None},
+            },
             {"test_id": 1},
         ):
             test_id = attempt.get("test_id")
@@ -247,19 +269,28 @@ async def my_results(
 ):
     """All submitted test attempts for the current user, with test titles."""
     from server import db
-    q = {"user_id": user["_id"], "submitted_at": {"$ne": None}}
+    q = {
+        "user_id": {"$in": _user_id_variants(user["_id"])},
+        "submitted_at": {"$ne": None},
+    }
     cursor = db.test_attempts.find(q).sort("submitted_at", -1).skip(skip).limit(limit)
     total = await db.test_attempts.count_documents(q)
     items = []
     async for att in cursor:
         att = _ser(att)
-        if ObjectId.is_valid(att.get("test_id", "")):
-            t = await db.tests.find_one({"_id": ObjectId(att["test_id"])}, {"title": 1, "class_level": 1})
+        raw_test_id = att.get("test_id")
+        att["test_id"] = str(raw_test_id) if raw_test_id is not None else ""
+        if ObjectId.is_valid(att["test_id"]):
+            t = await db.tests.find_one({"_id": ObjectId(att["test_id"])})
             att["test_title"] = t["title"] if t else "Unknown Test"
             att["test_class"] = t.get("class_level") if t else None
+            att["test"] = _ser(t) if t else None
         else:
             att["test_title"] = "Unknown Test"
             att["test_class"] = None
+            att["test"] = None
+        if isinstance(att.get("user_id"), ObjectId):
+            att["user_id"] = str(att["user_id"])
         items.append(att)
     return {"items": items, "total": total}
 
@@ -314,7 +345,10 @@ async def start_test(tid: str, user=Depends(require_premium)):
         raise HTTPException(status_code=403, detail="Test window has ended")
 
     # Load or create attempt
-    attempt = await db.test_attempts.find_one({"user_id": user["_id"], "test_id": tid})
+    attempt = await db.test_attempts.find_one({
+        "user_id": {"$in": _user_id_variants(user["_id"])},
+        "test_id": {"$in": _test_id_variants(tid)},
+    })
     if attempt and attempt.get("submitted_at"):
         raise HTTPException(status_code=400, detail="Already submitted")
     if not attempt:
@@ -363,7 +397,10 @@ async def submit_test(tid: str, body: SubmitTestInput, user=Depends(require_prem
         raise HTTPException(status_code=403, detail="Access denied to this test's class level")
     if user["role"] == "student" and t.get("premium_only") and not user.get("subscription_active"):
         raise HTTPException(status_code=402, detail="Premium subscription required")
-    attempt = await db.test_attempts.find_one({"user_id": user["_id"], "test_id": tid})
+    attempt = await db.test_attempts.find_one({
+        "user_id": {"$in": _user_id_variants(user["_id"])},
+        "test_id": {"$in": _test_id_variants(tid)},
+    })
     if not attempt:
         raise HTTPException(status_code=404, detail="Attempt not found. Start the test first.")
     if attempt.get("submitted_at"):
@@ -455,7 +492,11 @@ async def submit_test(tid: str, body: SubmitTestInput, user=Depends(require_prem
 @router.get("/{tid}/result")
 async def my_result(tid: str, user=Depends(require_premium)):
     from server import db
-    attempt = await db.test_attempts.find_one({"user_id": user["_id"], "test_id": tid, "submitted_at": {"$ne": None}})
+    attempt = await db.test_attempts.find_one({
+        "user_id": {"$in": _user_id_variants(user["_id"])},
+        "test_id": {"$in": _test_id_variants(tid)},
+        "submitted_at": {"$ne": None},
+    })
     if not attempt:
         raise HTTPException(status_code=404, detail="No result found")
     oid = _safe_oid(tid, "test ID")
@@ -571,7 +612,10 @@ async def test_leaderboard(tid: str, user=Depends(require_premium)):
     if user["role"] == "student" and test_class_level != str(user.get("class_level") or "").strip():
         raise HTTPException(status_code=403, detail="Access denied to this class leaderboard")
 
-    cursor = db.test_attempts.find({"test_id": tid, "submitted_at": {"$ne": None}}).sort("score", -1).limit(100)
+    cursor = db.test_attempts.find({
+        "test_id": {"$in": _test_id_variants(tid)},
+        "submitted_at": {"$ne": None},
+    }).sort("score", -1).limit(100)
     out = []
     rank = 1
     async for a in cursor:
@@ -585,7 +629,7 @@ async def test_leaderboard(tid: str, user=Depends(require_premium)):
         out.append({
             "attempt_id": str(a["_id"]),
             "rank": rank,
-            "user_id": a["user_id"],
+            "user_id": str(a["user_id"]),
             "name": u["name"],
             "class_level": u.get("class_level"),
             "score": a.get("score", 0),
@@ -599,7 +643,7 @@ async def test_leaderboard(tid: str, user=Depends(require_premium)):
 @router.get("/{tid}/attempts")
 async def all_attempts(tid: str, admin=Depends(require_role("admin", "superadmin"))):
     from server import db
-    cursor = db.test_attempts.find({"test_id": tid}).sort("submitted_at", -1)
+    cursor = db.test_attempts.find({"test_id": {"$in": _test_id_variants(tid)}}).sort("submitted_at", -1)
     items = []
     async for a in cursor:
         u = None

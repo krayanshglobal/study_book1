@@ -120,7 +120,6 @@ class _QuestionBankState extends ConsumerState<QuestionBankScreen> {
   void _markAnswered(String id) {
     if (!mounted) return;
     setState(() => _answeredIds.add(id));
-    if (widget.dailyOnly) _refreshDailyStatus();
   }
 
   _QuestionAnswerState _answerStateFor(QuestionModel question) {
@@ -138,18 +137,6 @@ class _QuestionBankState extends ConsumerState<QuestionBankScreen> {
     } else if (attempt != null && state.result == null) {
       state.restoreAttempt(attempt);
     }
-  }
-
-  Future<void> _refreshDailyStatus() async {
-    try {
-      final response = await dioClient.get(ApiEndpoints.dailyPractice);
-      final attemptedIds = List<String>.from(
-          (response.data['attempted_ids'] ?? const []).map((id) => '$id'));
-      if (!mounted) return;
-      setState(() {
-        _answeredIds.addAll(attemptedIds);
-      });
-    } catch (_) {}
   }
 
   @override
@@ -189,8 +176,62 @@ class _QuestionBankState extends ConsumerState<QuestionBankScreen> {
     }
     setState(() => _loading = true);
     try {
+      if (widget.dailyOnly) {
+        // Daily Practice has its own canonical, day-specific question set.
+        // Loading the list and its status from the same endpoint keeps the
+        // Total / Answered / Left cards consistent.
+        final response = await dioClient.get(ApiEndpoints.dailyPractice);
+        final data = Map<String, dynamic>.from(response.data as Map);
+        final attemptedIds = (data['attempted_ids'] as List? ?? const [])
+            .map((id) => '$id')
+            .toSet();
+        final attemptedMap = data['attempted_map'] is Map
+            ? Map<String, dynamic>.from(data['attempted_map'] as Map)
+            : <String, dynamic>{};
+        final attendedById = <String, Map<String, dynamic>>{};
+        for (final raw in data['attended_questions'] as List? ?? const []) {
+          if (raw is! Map) continue;
+          final attended = Map<String, dynamic>.from(raw);
+          final questionId = attended['question_id']?.toString() ?? '';
+          if (questionId.isNotEmpty) attendedById[questionId] = attended;
+        }
+        final items = (data['questions'] as List? ?? const []).map((item) {
+          final questionJson = Map<String, dynamic>.from(item as Map);
+          final questionId = questionJson['_id']?.toString() ??
+              questionJson['id']?.toString() ??
+              '';
+          if (questionJson['attempt'] is! Map &&
+              attemptedIds.contains(questionId)) {
+            questionJson['attempt'] = _restoreDailyAttempt(
+              questionJson,
+              attendedById[questionId],
+              attemptedMap[questionId],
+            );
+          }
+          return QuestionModel.fromJson(questionJson);
+        }).toList();
+        if (!mounted) return;
+        setState(() {
+          _answerStates.clear();
+          for (final question in items) {
+            _hydrateAnswerState(question);
+          }
+          _questions = items;
+          _answeredIds
+            ..clear()
+            ..addAll(attemptedIds)
+            ..addAll(items
+                .where((question) => _answerStates[question.id]?.result != null)
+                .map((question) => question.id));
+          _skip = 0;
+          _total = items.length;
+          _loading = false;
+        });
+        return;
+      }
+
       final params = <String, dynamic>{'limit': 20, 'skip': _skip};
-      params['category'] = widget.dailyOnly ? 'daily_24h' : 'question_bank';
+      params['category'] = 'question_bank';
       if (_filterClass != null) params['class_level'] = _filterClass;
       if (_filterTopic != null) params['topic'] = _filterTopic;
       if (_filterDate != null) {
@@ -217,10 +258,64 @@ class _QuestionBankState extends ConsumerState<QuestionBankScreen> {
         _total = r.data['total'] ?? 0;
         _loading = false;
       });
-      if (widget.dailyOnly) await _refreshDailyStatus();
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Map<String, dynamic> _restoreDailyAttempt(
+    Map<String, dynamic> question,
+    Map<String, dynamic>? attended,
+    dynamic attemptedCorrect,
+  ) {
+    final options = question['options'] is List
+        ? List<dynamic>.from(question['options'] as List)
+        : const <dynamic>[];
+
+    String optionText(dynamic option) {
+      if (option is Map) {
+        return _plainTextFromHtml(option['text'] ?? option['value']);
+      }
+      return _plainTextFromHtml(option);
+    }
+
+    int? findOptionIndex(dynamic answer) {
+      final expected = _plainTextFromHtml(answer).trim().toLowerCase();
+      if (expected.isEmpty) return null;
+      for (var index = 0; index < options.length; index++) {
+        if (optionText(options[index]).trim().toLowerCase() == expected) {
+          return index;
+        }
+      }
+      return null;
+    }
+
+    final questionType = question['q_type']?.toString() ?? 'mcq';
+    final userAnswer = attended?['user_answer'];
+    final correctAnswer =
+        attended?['correct_answer'] ?? question['correct_answer_text'];
+    final rawCorrectIndex = question['correct_index'];
+    final correctIndex = rawCorrectIndex is num
+        ? rawCorrectIndex.toInt()
+        : int.tryParse(rawCorrectIndex?.toString() ?? '') ??
+            findOptionIndex(correctAnswer);
+    final rawSelectedIndex = attended?['selected_index'];
+    final selectedIndex = rawSelectedIndex is num
+        ? rawSelectedIndex.toInt()
+        : int.tryParse(rawSelectedIndex?.toString() ?? '') ??
+            findOptionIndex(userAnswer);
+
+    return {
+      'correct': attended?['is_correct'] ?? attemptedCorrect == true,
+      'selected_index': questionType == 'mcq' ? selectedIndex : null,
+      'typed_answer':
+          questionType == 'typed' ? userAnswer?.toString() ?? '' : '',
+      'correct_index': correctIndex,
+      'correct_answer_text': correctAnswer?.toString(),
+      'explanation': attended?['explanation'] ?? question['explanation'],
+      'points_earned': attended?['points_earned'] ?? 0,
+      'solved_at': attended?['solved_at'],
+    };
   }
 
   Future<void> _pickDate() async {
@@ -317,7 +412,8 @@ class _QuestionBankState extends ConsumerState<QuestionBankScreen> {
                     else
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: _filterClass,
+                          key: ValueKey('class-$_filterClass'),
+                          initialValue: _filterClass,
                           isExpanded: true,
                           decoration: InputDecoration(
                             contentPadding: const EdgeInsets.symmetric(
@@ -355,7 +451,8 @@ class _QuestionBankState extends ConsumerState<QuestionBankScreen> {
                     if (!widget.dailyOnly)
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: _filterTopic,
+                          key: ValueKey('topic-$_filterTopic'),
+                          initialValue: _filterTopic,
                           isExpanded: true,
                           decoration: InputDecoration(
                             contentPadding: const EdgeInsets.symmetric(
@@ -778,8 +875,10 @@ class _QuestionCardState extends State<_QuestionCard> {
               ],
             ),
             const SizedBox(height: 12),
-            Text(_plainTextFromHtml(q.questionText),
-                style: GoogleFonts.inter(fontSize: 14, color: AppColors.navy)),
+            if (q.displayText.isNotEmpty)
+              Text(q.displayText,
+                  style:
+                      GoogleFonts.inter(fontSize: 14, color: AppColors.navy)),
             if (questionImages.isNotEmpty) ...[
               const SizedBox(height: 12),
               ...questionImages.map((imageUrl) => Padding(
@@ -847,7 +946,7 @@ class _QuestionCardState extends State<_QuestionCard> {
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                            child: Text(_plainTextFromHtml(opt.text),
+                            child: Text(opt.displayText,
                                 style: GoogleFonts.inter(
                                     fontSize: 13, color: AppColors.navy))),
                       ],

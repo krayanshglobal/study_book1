@@ -109,6 +109,8 @@ mobile/.flutter-plugins-dependencies
 mobile/android/.gradle/
 mobile/android/app/.gradle/
 mobile/android/build/
+mobile/android/key.properties
+mobile/android/*.jks
 **/.gradle/
 **/build/
 

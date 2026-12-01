@@ -763,6 +763,24 @@ async def logout(response: Response, _=Depends(get_current_user)):
 
 @router.get("/me")
 async def me(user=Depends(get_current_user)):
+    # Dashboard points are earned from submitted mock/final tests. Do not expose
+    # legacy seeded or manually stored profile points as the student's score.
+    if user.get("role") == "student":
+        from server import db
+
+        user_id = str(user["_id"])
+        user_id_variants = [user_id]
+        if ObjectId.is_valid(user_id):
+            user_id_variants.append(ObjectId(user_id))
+
+        cumulative_test_score = 0.0
+        async for attempt in db.test_attempts.find({
+            "user_id": {"$in": user_id_variants},
+            "submitted_at": {"$ne": None},
+        }):
+            cumulative_test_score += float(attempt.get("score", 0) or 0)
+
+        user["total_points"] = round(cumulative_test_score, 2)
     return user
 
 

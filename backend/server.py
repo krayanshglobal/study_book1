@@ -431,7 +431,7 @@ async def _startup():
                 "referred_by": None,
                 "subscription_active": True,
                 "subscription_expires_at": "2030-12-31T23:59:59Z",
-                "total_points": 250,
+                "total_points": 0,
                 "created_at": now_iso(),
             })
             logger.info("Seeded premium student: premium@cmaths.com")
@@ -450,7 +450,7 @@ async def _startup():
                 "referred_by": None,
                 "subscription_active": True,
                 "subscription_expires_at": "2030-12-31T23:59:59Z",
-                "total_points": 100,
+                "total_points": 0,
                 "created_at": now_iso(),
             })
             logger.info("Seeded test student: test@cmaths.com")

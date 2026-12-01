@@ -316,9 +316,12 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
                             letterSpacing: 1.5,
                             color: AppColors.violet)),
                     const SizedBox(height: 8),
-                    Text(q.questionText,
-                        style: GoogleFonts.fraunces(
-                            fontSize: 18, color: AppColors.navy, height: 1.3)),
+                    if (q.displayText.isNotEmpty)
+                      Text(q.displayText,
+                          style: GoogleFonts.fraunces(
+                              fontSize: 18,
+                              color: AppColors.navy,
+                              height: 1.3)),
                     if (q.imageUrls.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       ...q.imageUrls.map((imageUrl) => Padding(
@@ -377,7 +380,7 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
                                         color: AppColors.violet)),
                                 const SizedBox(width: 10),
                                 Expanded(
-                                    child: Text(opt.text,
+                                    child: Text(opt.displayText,
                                         style: GoogleFonts.inter(
                                             fontSize: 14,
                                             color: AppColors.navy))),

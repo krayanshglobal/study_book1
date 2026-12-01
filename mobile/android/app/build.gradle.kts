@@ -30,7 +30,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.krayansh.studybook"
+        applicationId = "com.cmaths.app"
         minSdk = flutter.minSdkVersion
         targetSdk = 36
         versionCode = flutter.versionCode

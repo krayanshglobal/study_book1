@@ -10,11 +10,23 @@ import '../../auth/providers/auth_provider.dart';
 import '../providers/notification_provider.dart';
 import '../widgets/shared_widgets.dart';
 
-class NotificationsScreen extends ConsumerWidget {
+class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NotificationsScreen> createState() =>
+      _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() => ref.read(notificationProvider.notifier).refresh());
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(notificationProvider);
     final notifier = ref.read(notificationProvider.notifier);
     final user = ref.watch(authProvider).user;
@@ -95,7 +107,11 @@ class NotificationsScreen extends ConsumerWidget {
   void _navigate(BuildContext context, AppNotification notif, bool isPremium) {
     final route =
         notif.type.isPremium && !isPremium ? '/pricing' : notif.type.route;
-    context.push(route);
+    // Notifications is presented on the root navigator, while student
+    // destinations live inside the stateful tab shell. Replacing the current
+    // location lets GoRouter enter the correct shell branch; pushing a shell
+    // route from here can leave an empty/black navigator page on Android.
+    context.go(route);
   }
 }
 
@@ -346,44 +362,47 @@ class _ActionChip extends StatelessWidget {
 class _EmptyNotifications extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        child: Padding(
-          padding: const EdgeInsets.all(40),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 80,
-                height: 80,
-                decoration: BoxDecoration(
-                  color: AppColors.slate100,
-                  borderRadius: BorderRadius.circular(20),
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.65,
+          child: Padding(
+            padding: const EdgeInsets.all(40),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 80,
+                  height: 80,
+                  decoration: BoxDecoration(
+                    color: AppColors.slate100,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const Icon(Icons.notifications_none_rounded,
+                      size: 40, color: AppColors.slate400),
                 ),
-                child: const Icon(Icons.notifications_none_rounded,
-                    size: 40, color: AppColors.slate400),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'All caught up!',
-                style: GoogleFonts.fraunces(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.navy,
+                const SizedBox(height: 20),
+                Text(
+                  'All caught up!',
+                  style: GoogleFonts.fraunces(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navy,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'No notifications right now.\nPull down to refresh.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.inter(
-                    fontSize: 13, color: AppColors.slate500, height: 1.5),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Text(
+                  'No notifications right now.\nPull down to refresh.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.inter(
+                      fontSize: 13, color: AppColors.slate500, height: 1.5),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

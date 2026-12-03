@@ -33,6 +33,11 @@ from auth import (
     get_current_user,
     require_role,
 )
+from email_service import (
+    EmailConfigurationError,
+    EmailDeliveryError,
+    send_password_reset_email,
+)
 import logging
 from starlette.concurrency import run_in_threadpool
 
@@ -839,17 +844,34 @@ async def forgot_password(body: ForgotPasswordInput):
 
     token = secrets.token_urlsafe(32)
     expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
-    await db.password_reset_tokens.insert_one({
+    token_doc = {
         "token": token,
         "user_id": str(user["_id"]),
         "expires_at": expires_at,   # stored as BSON date (datetime object)
         "used": False,
         "created_at": now_iso(),
-    })
-    frontend = os.environ.get("FRONTEND_URL", "")
-    logger.info(f"[password-reset] {email} -> {frontend}/reset-password?token={token}")
-    print(f"[password-reset] {email} -> {frontend}/reset-password?token={token}")
-    
+    }
+    await db.password_reset_tokens.insert_one(token_doc)
+
+    try:
+        await run_in_threadpool(send_password_reset_email, email, token)
+    except EmailConfigurationError as exc:
+        await db.password_reset_tokens.delete_one({"token": token})
+        logger.error("Password reset email is not configured: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Password reset email is not configured. Please contact support.",
+        ) from exc
+    except EmailDeliveryError as exc:
+        await db.password_reset_tokens.delete_one({"token": token})
+        logger.error("Password reset email delivery failed for %s: %s", email, exc)
+        raise HTTPException(
+            status_code=502,
+            detail="Could not send the reset email. Please try again shortly.",
+        ) from exc
+
+    logger.info("Password reset email sent to %s", email)
+
     res = {"ok": True}
     if os.environ.get("ENVIRONMENT") != "production":
         res["dev_reset_token"] = token

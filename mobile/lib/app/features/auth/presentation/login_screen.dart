@@ -24,6 +24,10 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen>
     with SingleTickerProviderStateMixin {
+  // Keep these sign-in implementations ready for a future update, while the
+  // current login screen presents only email and password.
+  static const bool _showAlternativeLoginOptions = false;
+
   final _formKey = GlobalKey<FormState>();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
@@ -218,94 +222,100 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                             ),
                             const SizedBox(height: 28),
 
-                            // ── QUICK AUTH BUTTONS (GOOGLE & MOBILE OTP) ──
-                            OutlinedButton(
-                              onPressed:
-                                  state.isLoading ? null : _handleGoogleSignIn,
-                              style: OutlinedButton.styleFrom(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16)),
-                                side:
-                                    const BorderSide(color: AppColors.slate200),
-                                backgroundColor: AppColors.white,
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    width: 20,
-                                    height: 20,
-                                    decoration: const BoxDecoration(
-                                        shape: BoxShape.circle),
-                                    child: Center(
-                                      child: Text('G',
-                                          style: GoogleFonts.inter(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w800,
-                                              color: const Color(0xFF4285F4))),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Text('Continue with Google',
-                                      style: GoogleFonts.inter(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.navy)),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-
-                            OutlinedButton(
-                              onPressed:
-                                  _otpSheetOpen ? null : _openMobileOtpModal,
-                              style: OutlinedButton.styleFrom(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 14),
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16)),
-                                side:
-                                    const BorderSide(color: AppColors.slate200),
-                                backgroundColor: AppColors.white,
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.phone_iphone_rounded,
-                                      size: 18, color: AppColors.violet),
-                                  const SizedBox(width: 10),
-                                  Text('Login with Mobile OTP',
-                                      style: GoogleFonts.inter(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.navy)),
-                                ],
-                              ),
-                            ),
-
-                            const SizedBox(height: 20),
-
-                            Row(
-                              children: [
-                                const Expanded(
-                                    child: Divider(color: AppColors.slate200)),
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 12),
-                                  child: Text('OR',
-                                      style: GoogleFonts.inter(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.slate400)),
+                            if (_showAlternativeLoginOptions) ...[
+                              // Google and mobile OTP are temporarily hidden.
+                              OutlinedButton(
+                                onPressed: state.isLoading
+                                    ? null
+                                    : _handleGoogleSignIn,
+                                style: OutlinedButton.styleFrom(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16)),
+                                  side: const BorderSide(
+                                      color: AppColors.slate200),
+                                  backgroundColor: AppColors.white,
                                 ),
-                                const Expanded(
-                                    child: Divider(color: AppColors.slate200)),
-                              ],
-                            ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Container(
+                                      width: 20,
+                                      height: 20,
+                                      decoration: const BoxDecoration(
+                                          shape: BoxShape.circle),
+                                      child: Center(
+                                        child: Text('G',
+                                            style: GoogleFonts.inter(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w800,
+                                                color:
+                                                    const Color(0xFF4285F4))),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text('Continue with Google',
+                                        style: GoogleFonts.inter(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.navy)),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 10),
 
-                            const SizedBox(height: 20),
+                              OutlinedButton(
+                                onPressed:
+                                    _otpSheetOpen ? null : _openMobileOtpModal,
+                                style: OutlinedButton.styleFrom(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 14),
+                                  shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16)),
+                                  side: const BorderSide(
+                                      color: AppColors.slate200),
+                                  backgroundColor: AppColors.white,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(Icons.phone_iphone_rounded,
+                                        size: 18, color: AppColors.violet),
+                                    const SizedBox(width: 10),
+                                    Text('Login with Mobile OTP',
+                                        style: GoogleFonts.inter(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w600,
+                                            color: AppColors.navy)),
+                                  ],
+                                ),
+                              ),
+
+                              const SizedBox(height: 20),
+
+                              Row(
+                                children: [
+                                  const Expanded(
+                                      child:
+                                          Divider(color: AppColors.slate200)),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12),
+                                    child: Text('OR',
+                                        style: GoogleFonts.inter(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.slate400)),
+                                  ),
+                                  const Expanded(
+                                      child:
+                                          Divider(color: AppColors.slate200)),
+                                ],
+                              ),
+
+                              const SizedBox(height: 20),
+                            ],
 
                             // ── FORM CARD (EMAIL + PASSWORD) ─────────────
                             Container(

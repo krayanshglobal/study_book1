@@ -27,8 +27,7 @@ class ForgotPasswordScreen extends ConsumerStatefulWidget {
       _ForgotPasswordScreenState();
 }
 
-class _ForgotPasswordScreenState
-    extends ConsumerState<ForgotPasswordScreen>
+class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen>
     with SingleTickerProviderStateMixin {
   int _step = 1; // 1 = email, 2 = token, 3 = new password, 4 = done
 
@@ -319,8 +318,9 @@ class _ForgotPasswordScreenState
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'We\'ve sent a reset link to ${_emailCtrl.text.trim()}. '
-                    'Copy the token from the link (after ?token=).',
+                    'We\'ve sent a reset email to ${_emailCtrl.text.trim()}. '
+                    'Copy the token from the email. If it is not in your inbox, '
+                    'check Spam or Promotions.',
                     style: GoogleFonts.inter(
                         fontSize: 12, color: AppColors.blue, height: 1.4),
                   ),
@@ -353,8 +353,8 @@ class _ForgotPasswordScreenState
               onPressed: _submitEmail,
               child: Text(
                 'Resend email',
-                style: GoogleFonts.inter(
-                    fontSize: 13, color: AppColors.slate500),
+                style:
+                    GoogleFonts.inter(fontSize: 13, color: AppColors.slate500),
               ),
             ),
           ),
@@ -429,7 +429,8 @@ class _ForgotPasswordScreenState
         Text(
           'Your password has been updated. You can now log in with your new password.',
           textAlign: TextAlign.center,
-          style: GoogleFonts.inter(color: AppColors.slate500, fontSize: 13, height: 1.5),
+          style: GoogleFonts.inter(
+              color: AppColors.slate500, fontSize: 13, height: 1.5),
         ),
         const SizedBox(height: 20),
         SizedBox(
@@ -460,10 +461,14 @@ class _ForgotPasswordScreenState
 
   String _stepTitle() {
     switch (_step) {
-      case 1: return 'Forgot password?';
-      case 2: return 'Check your email';
-      case 3: return 'Create new password';
-      default: return 'All done!';
+      case 1:
+        return 'Forgot password?';
+      case 2:
+        return 'Check your email';
+      case 3:
+        return 'Create new password';
+      default:
+        return 'All done!';
     }
   }
 

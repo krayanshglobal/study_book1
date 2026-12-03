@@ -243,14 +243,21 @@ class AuthService {
     if (e is DioException) {
       final path = e.requestOptions.path;
       final isMobileOtpBackend = path.contains('/api/auth/mobile/');
+      final isPasswordReset =
+          path.contains('/forgot-password') || path.contains('/reset-password');
+      final isConnectionTimeout = e.type == DioExceptionType.connectionError ||
+          e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout;
+
+      if (isPasswordReset && isConnectionTimeout) {
+        return 'The server is taking longer than expected to wake up. '
+            'Please wait one minute and try again.';
+      }
       if (isMobileOtpBackend && e.response?.statusCode == 404) {
         return 'Mobile OTP login is not available on the backend yet. '
             'Deploy the updated backend and try again.';
       }
-      if (isMobileOtpBackend &&
-          (e.type == DioExceptionType.connectionError ||
-              e.type == DioExceptionType.connectionTimeout ||
-              e.type == DioExceptionType.receiveTimeout)) {
+      if (isMobileOtpBackend && isConnectionTimeout) {
         return 'Unable to connect to the login server. Check your internet '
             'connection and try again.';
       }

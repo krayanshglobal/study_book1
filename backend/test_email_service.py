@@ -1,6 +1,6 @@
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from email_service import (
     EmailConfigurationError,
@@ -58,7 +58,12 @@ class EmailServiceTests(unittest.TestCase):
     def test_missing_credentials_fails_before_claiming_email_was_sent(self):
         with patch.dict(
             os.environ,
-            {"SMTP_USERNAME": "", "SMTP_PASSWORD": "", "EMAIL_FROM": ""},
+            {
+                "EMAIL_PROVIDER": "smtp",
+                "SMTP_USERNAME": "",
+                "SMTP_PASSWORD": "",
+                "EMAIL_FROM": "",
+            },
             clear=False,
         ):
             with self.assertRaises(EmailConfigurationError):
@@ -66,6 +71,7 @@ class EmailServiceTests(unittest.TestCase):
 
     def test_sends_token_with_starttls(self):
         env = {
+            "EMAIL_PROVIDER": "smtp",
             "SMTP_HOST": "smtp.gmail.com",
             "SMTP_PORT": "587",
             "SMTP_USERNAME": "sender@example.com",
@@ -89,6 +95,30 @@ class EmailServiceTests(unittest.TestCase):
             "reset-token",
             smtp.message.get_body(preferencelist=("plain",)).get_content(),
         )
+
+    def test_sends_token_with_brevo_https_api(self):
+        response = Mock(status_code=201)
+        env = {
+            "EMAIL_PROVIDER": "brevo",
+            "BREVO_API_KEY": "brevo-key",
+            "EMAIL_FROM": "sender@example.com",
+            "EMAIL_FROM_NAME": "C Maths",
+            "FRONTEND_URL": "https://example.com",
+        }
+        with patch.dict(os.environ, env, clear=False), patch(
+            "email_service.requests.post", return_value=response
+        ) as post:
+            send_password_reset_email("student@example.com", "reset-token")
+
+        request = post.call_args
+        self.assertEqual(request.args[0], "https://api.brevo.com/v3/smtp/email")
+        self.assertEqual(request.kwargs["headers"]["api-key"], "brevo-key")
+        self.assertEqual(
+            request.kwargs["json"]["sender"],
+            {"name": "C Maths", "email": "sender@example.com"},
+        )
+        self.assertIn("reset-token", request.kwargs["json"]["textContent"])
+        self.assertEqual(request.kwargs["timeout"], 20)
 
 
 if __name__ == "__main__":

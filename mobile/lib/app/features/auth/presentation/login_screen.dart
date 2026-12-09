@@ -14,6 +14,7 @@ import '../../common/widgets/custom_text_field.dart';
 import '../../common/widgets/root_exit_pop_scope.dart';
 import '../../common/widgets/shared_widgets.dart';
 import '../providers/auth_provider.dart';
+import '../utils/login_identifier_validator.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -25,11 +26,11 @@ class LoginScreen extends ConsumerStatefulWidget {
 class _LoginScreenState extends ConsumerState<LoginScreen>
     with SingleTickerProviderStateMixin {
   // Keep these sign-in implementations ready for a future update, while the
-  // current login screen presents only email and password.
+  // current login screen presents only email/mobile number and password.
   static const bool _showAlternativeLoginOptions = false;
 
   final _formKey = GlobalKey<FormState>();
-  final _emailCtrl = TextEditingController();
+  final _loginIdentifierCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   bool _obscure = true;
   bool _otpSheetOpen = false;
@@ -49,7 +50,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   @override
   void dispose() {
-    _emailCtrl.dispose();
+    _loginIdentifierCtrl.dispose();
     _passwordCtrl.dispose();
     _fadeCtrl.dispose();
     super.dispose();
@@ -58,7 +59,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     final ok = await ref.read(authProvider.notifier).login(
-          _emailCtrl.text.trim(),
+          _loginIdentifierCtrl.text.trim(),
           _passwordCtrl.text,
         );
     if (!mounted) return;
@@ -68,7 +69,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           '[LOGIN DIAGNOSTICS] Login success for user: ${user.email}, role: ${user.role}');
       context.go(user.isAdmin ? '/admin' : '/dashboard');
     } else {
-      final err = ref.read(authProvider).error ?? 'Invalid email or password';
+      final err = ref.read(authProvider).error ??
+          'Invalid email/mobile number or password';
       showToast(context, err, isError: true);
     }
   }
@@ -336,19 +338,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   CustomTextField(
-                                    label: 'Email address',
-                                    hint: 'you@example.com',
-                                    controller: _emailCtrl,
+                                    label: 'Email or mobile number',
+                                    hint: 'you@example.com or 9876543210',
+                                    controller: _loginIdentifierCtrl,
                                     keyboardType: TextInputType.emailAddress,
-                                    prefixIcon: Icons.mail_outline_rounded,
-                                    validator: (v) {
-                                      if (v == null ||
-                                          v.isEmpty ||
-                                          !v.contains('@')) {
-                                        return 'Enter a valid email address';
-                                      }
-                                      return null;
-                                    },
+                                    prefixIcon: Icons.person_outline_rounded,
+                                    validator: validateLoginIdentifier,
                                   ),
                                   const SizedBox(height: 16),
                                   CustomTextField(

@@ -28,5 +28,40 @@ void main() {
     test('an unsubmitted test does not expose a result', () {
       expect(hasSubmittedTestResult(_test(), const {}), isFalse);
     });
+
+    test('a result for a deleted test does not create an unknown card', () {
+      final merged = mergeTestCatalogueWithResults(const [], const [
+        {
+          '_id': 'attempt-1',
+          'test_id': 'deleted-test',
+          'test_title': 'Unknown Test',
+          'test': null,
+          'score': 8,
+        },
+      ]);
+
+      expect(merged, isEmpty);
+    });
+
+    test('an unpublished existing completed test remains visible', () {
+      final merged = mergeTestCatalogueWithResults(const [], const [
+        {
+          '_id': 'attempt-2',
+          'test_id': 'unpublished-test',
+          'test': {
+            '_id': 'unpublished-test',
+            'title': 'Previous mock test',
+            'class_level': '10',
+            'is_published': false,
+            'question_ids': ['question-1'],
+          },
+          'score': 9,
+        },
+      ]);
+
+      expect(merged, hasLength(1));
+      expect(merged.single['title'], 'Previous mock test');
+      expect(merged.single['my_score'], 9);
+    });
   });
 }

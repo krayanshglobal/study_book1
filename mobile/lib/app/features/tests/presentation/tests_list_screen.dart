@@ -13,24 +13,11 @@ import '../../common/widgets/shared_widgets.dart';
 import '../providers/test_provider.dart';
 
 bool _isLiveNow(TestModel t) {
-  try {
-    final now = DateTime.now().toUtc();
-    final start = DateTime.parse('${t.scheduledDate}T${t.startTime}:00+05:30');
-    final end = DateTime.parse('${t.scheduledDate}T${t.endTime}:00+05:30');
-    return now.isAfter(start) && now.isBefore(end);
-  } catch (_) {
-    return false;
-  }
+  return isTestAvailableAt(t, DateTime.now().toUtc());
 }
 
 bool _isPast(TestModel t) {
-  try {
-    final now = DateTime.now().toUtc();
-    final end = DateTime.parse('${t.scheduledDate}T${t.endTime}:00+05:30');
-    return now.isAfter(end);
-  } catch (_) {
-    return false;
-  }
+  return hasTestWindowEndedAt(t, DateTime.now().toUtc());
 }
 
 class TestsListScreen extends ConsumerStatefulWidget {
@@ -132,7 +119,7 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
                             color: AppColors.navy)),
                     const SizedBox(height: 4),
                     Text(
-                      'Take scheduled tests during their live window. Every submission tracks toward your rank.',
+                      'Practice with mock tests anytime, and attend final tests during their scheduled window.',
                       style: GoogleFonts.inter(
                           fontSize: 13, color: AppColors.slate500),
                     ),
@@ -311,10 +298,17 @@ class _TestCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.calendar_today_outlined,
-                      size: 14, color: AppColors.blue),
+                  Icon(
+                      test.testType == 'mock'
+                          ? Icons.all_inclusive
+                          : Icons.calendar_today_outlined,
+                      size: 14,
+                      color: AppColors.blue),
                   const SizedBox(width: 6),
-                  Text(test.scheduledDate,
+                  Text(
+                      test.testType == 'mock'
+                          ? 'Available anytime'
+                          : test.scheduledDate,
                       style: GoogleFonts.inter(
                           fontSize: 12, color: AppColors.slate600)),
                 ],
@@ -325,7 +319,10 @@ class _TestCard extends StatelessWidget {
                   const Icon(Icons.access_time_outlined,
                       size: 14, color: AppColors.blue),
                   const SizedBox(width: 6),
-                  Text('${test.startTime}–${test.endTime} IST',
+                  Text(
+                      test.testType == 'mock'
+                          ? '${test.durationMinutes} min per attempt'
+                          : '${test.startTime}–${test.endDate.isNotEmpty ? test.endDate : test.scheduledDate} ${test.endTime} IST',
                       style: GoogleFonts.inter(
                           fontSize: 12, color: AppColors.slate600)),
                 ],

@@ -18,14 +18,16 @@ class RegisterInput(BaseModel):
     email: EmailStr
     phone: str
     password: str = Field(min_length=6)
-    class_level: Optional[Literal["8", "9", "10"]] = None
+    class_level: Literal["8", "9", "10"]
     referral_code: Optional[str] = None
     avatar_url: Optional[str] = None
     verification_token: Optional[str] = None
 
 
 class LoginInput(BaseModel):
-    email: EmailStr
+    # Keep the legacy `email` JSON key so existing web and mobile clients stay
+    # compatible, but allow it to contain either an email address or phone.
+    email: str = Field(min_length=1, max_length=254)
     password: str
 
 

@@ -149,9 +149,7 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
   int get _answeredCount => _questions.where(_isAnswered).length;
 
   void _goToNextQuestion() {
-    if (_idx >= _questions.length - 1 || !_isAnswered(_questions[_idx])) {
-      return;
-    }
+    if (_idx >= _questions.length - 1) return;
 
     setState(() => _idx++);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -176,7 +174,6 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
 
     final q = _questions[_idx];
     final currentAnswer = _answers[q.id];
-    final hasCurrentAnswer = _isAnswered(q);
 
     return PopScope(
       canPop: false,
@@ -424,27 +421,26 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
                     ],
 
                     const SizedBox(height: 24),
-                    if (hasCurrentAnswer)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: ElevatedButton(
-                          onPressed: _idx < _questions.length - 1
-                              ? _goToNextQuestion
-                              : (_submitting
-                                  ? null
-                                  : () => _submit(auto: false)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _idx < _questions.length - 1
-                                ? AppColors.navy
-                                : AppColors.violet,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(99)),
-                          ),
-                          child: Text(_idx < _questions.length - 1
-                              ? 'Next Question'
-                              : 'Submit Test'),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: ElevatedButton(
+                        onPressed: _idx < _questions.length - 1
+                            ? _goToNextQuestion
+                            : (_submitting
+                                ? null
+                                : () => _submit(auto: false)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: _idx < _questions.length - 1
+                              ? AppColors.navy
+                              : AppColors.violet,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(99)),
                         ),
+                        child: Text(_idx < _questions.length - 1
+                            ? 'Next Question'
+                            : 'Submit Test'),
                       ),
+                    ),
                   ],
                 ),
               ),

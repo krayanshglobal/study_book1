@@ -110,6 +110,42 @@ def _is_placeholder_email(email: str) -> bool:
     return value.startswith("user_") and value.endswith("@studybook.com")
 
 
+def _login_identity(value: str) -> tuple[str, str, dict]:
+    """Validate and normalize an email-or-phone login identifier."""
+    raw = str(value or "").strip()
+    if not raw:
+        raise HTTPException(
+            status_code=400,
+            detail="Enter your email address or mobile number",
+        )
+
+    if "@" in raw:
+        if validate_email_str(raw):
+            raise HTTPException(
+                status_code=400,
+                detail="Enter a valid email address (for example, name@gmail.com)",
+            )
+        normalized = raw.lower()
+        return "email", normalized, {"email": normalized}
+
+    # Permit common display formatting and India's +91 prefix, while rejecting
+    # letters and malformed values instead of silently stripping them.
+    if not all(char.isdigit() or char in "+ -()" for char in raw):
+        raise HTTPException(
+            status_code=400,
+            detail="Enter a valid email address or 10-digit mobile number",
+        )
+    digits = "".join(char for char in raw if char.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    if validate_phone(digits):
+        raise HTTPException(
+            status_code=400,
+            detail="Enter a valid 10-digit mobile number",
+        )
+    return "phone", digits, {"phone": digits}
+
+
 async def _ensure_email_available(db, email: str, exclude_user_id=None) -> None:
     query = {"email": email}
     if exclude_user_id is not None:
@@ -183,7 +219,7 @@ async def register(body: RegisterInput, response: Response):
             referred_by_id = str(ref_user["_id"])
 
     # Generate student_id
-    student_id = await _generate_student_id(db, body.class_level or "0")
+    student_id = await _generate_student_id(db, body.class_level)
 
     doc = {
         "name": body.name.strip(),
@@ -203,6 +239,7 @@ async def register(body: RegisterInput, response: Response):
     }
     result = await db.users.insert_one(doc)
     uid = str(result.inserted_id)
+    doc["_id"] = uid
 
     if referred_by_id:
         await db.referrals.insert_one({
@@ -217,18 +254,14 @@ async def register(body: RegisterInput, response: Response):
     set_auth_cookies(response, access, refresh)
     return _serialize_user(doc, access_token=access, refresh_token=refresh)
 
-    doc["_id"] = uid
-    doc.pop("password_hash", None)
-    return _serialize_user(doc, access_token=access, refresh_token=refresh)
-
 
 @router.post("/login")
 async def login(body: LoginInput, request: Request, response: Response):
     from server import db
 
-    email = body.email.lower().strip()
+    identity_type, identity_value, user_query = _login_identity(body.email)
     ip = request.client.host if request.client else "unknown"
-    identifier = f"{ip}:{email}"
+    identifier = f"{ip}:{identity_type}:{identity_value}"
 
     lockout = await db.login_attempts.find_one({"identifier": identifier})
     if lockout and lockout.get("count", 0) >= 5:
@@ -246,7 +279,7 @@ async def login(body: LoginInput, request: Request, response: Response):
             if datetime.now(timezone.utc) - last_dt < timedelta(minutes=15):
                 raise HTTPException(status_code=429, detail="Too many attempts. Try again in 15 minutes.")
 
-    user = await db.users.find_one({"email": email})
+    user = await db.users.find_one(user_query)
     password_matches = bool(user) and bool(user.get("password_hash")) and verify_password(
         body.password, user["password_hash"]
     )
@@ -257,18 +290,19 @@ async def login(body: LoginInput, request: Request, response: Response):
             upsert=True,
         )
         if not user:
-            raise HTTPException(status_code=401, detail="Email is not registered")
+            label = "Email" if identity_type == "email" else "Mobile number"
+            raise HTTPException(status_code=401, detail=f"{label} is not registered")
         if not user.get("password_hash"):
             raise HTTPException(
                 status_code=401,
-                detail="This account uses Mobile OTP. Please login with Mobile OTP.",
+                detail="This account does not have a password. Use the sign-in method used when creating it.",
             )
         raise HTTPException(status_code=401, detail="Wrong password entered")
 
     await db.login_attempts.delete_one({"identifier": identifier})
 
     uid = str(user["_id"])
-    access = create_access_token(uid, email, user["role"])
+    access = create_access_token(uid, user.get("email", ""), user["role"])
     refresh = create_refresh_token(uid)
     set_auth_cookies(response, access, refresh)
     return _serialize_user(user, access_token=access, refresh_token=refresh)

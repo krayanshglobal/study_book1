@@ -7,6 +7,7 @@ class TestModel {
   final String subject;
   final String scheduledDate;
   final String startTime;
+  final String endDate;
   final String endTime;
   final int durationMinutes;
   final bool negativeMarking;
@@ -31,8 +32,9 @@ class TestModel {
     required this.classLevel,
     this.subject = 'maths',
     required this.scheduledDate,
-    this.startTime = '20:00',
-    this.endTime = '21:00',
+    this.startTime = '',
+    this.endDate = '',
+    this.endTime = '',
     this.durationMinutes = 60,
     this.negativeMarking = true,
     this.questionIds = const [],
@@ -55,9 +57,12 @@ class TestModel {
       testType: json['test_type']?.toString() ?? 'mock',
       classLevel: json['class_level']?.toString() ?? '10',
       subject: json['subject']?.toString() ?? 'maths',
-      scheduledDate: json['scheduled_date']?.toString() ?? '',
-      startTime: json['start_time']?.toString() ?? '20:00',
-      endTime: json['end_time']?.toString() ?? '21:00',
+      scheduledDate: json['start_date']?.toString() ??
+          json['scheduled_date']?.toString() ??
+          '',
+      startTime: json['start_time']?.toString() ?? '',
+      endDate: json['end_date']?.toString() ?? '',
+      endTime: json['end_time']?.toString() ?? '',
       durationMinutes: (json['duration_minutes'] as num?)?.toInt() ?? 60,
       negativeMarking: json['negative_marking'] != false,
       questionIds:
@@ -74,6 +79,39 @@ class TestModel {
       premiumLocked: json['premium_locked'] == true,
     );
   }
+}
+
+DateTime? _testIstDateTime(String date, String time) {
+  if (date.isEmpty || time.isEmpty) return null;
+  try {
+    return DateTime.parse('${date}T$time:00+05:30');
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Mock tests are available whenever the admin keeps them published. Final
+/// tests are available only inside their configured start/end window.
+bool isTestAvailableAt(TestModel test, DateTime now) {
+  if (!test.isPublished) return false;
+  if (test.testType == 'mock') return true;
+
+  final start = _testIstDateTime(test.scheduledDate, test.startTime);
+  final end = _testIstDateTime(
+    test.endDate.isNotEmpty ? test.endDate : test.scheduledDate,
+    test.endTime,
+  );
+  if (start == null || end == null) return false;
+  return !now.isBefore(start) && !now.isAfter(end);
+}
+
+bool hasTestWindowEndedAt(TestModel test, DateTime now) {
+  if (test.testType == 'mock') return false;
+  final end = _testIstDateTime(
+    test.endDate.isNotEmpty ? test.endDate : test.scheduledDate,
+    test.endTime,
+  );
+  return end != null && now.isAfter(end);
 }
 
 /// Combines the current test catalogue with the student's permanent result
@@ -102,6 +140,15 @@ List<Map<String, dynamic>> mergeTestCatalogueWithResults(
     final nested = nestedRaw is Map
         ? Map<String, dynamic>.from(nestedRaw)
         : <String, dynamic>{};
+    final hasCatalogueEntry = merged.containsKey(id);
+
+    // A submitted attempt can outlive a test that an admin permanently
+    // deleted. Without any catalogue or nested test data there is no valid
+    // test/result screen to open, so do not render an "Unknown Test" card.
+    // Unpublished tests still remain visible because the API returns either
+    // their catalogue entry or the nested test snapshot.
+    if (!hasCatalogueEntry && nested.isEmpty) continue;
+
     final current = merged[id] ?? const <String, dynamic>{};
     final item = <String, dynamic>{...nested, ...current};
 

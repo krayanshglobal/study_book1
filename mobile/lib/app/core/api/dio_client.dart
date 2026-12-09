@@ -13,6 +13,13 @@ final dioClientProvider = Provider<DioClient>((ref) => dioClient);
 /// Callback signature when a 401 Unauthorized is returned by the server
 typedef UnauthorizedCallback = void Function();
 
+class _CachedResponse {
+  final Response<dynamic> response;
+  final DateTime storedAt;
+
+  const _CachedResponse(this.response, this.storedAt);
+}
+
 /// Formats FastAPI error responses exactly like the React website's formatApiError()
 String formatApiError(dynamic err) {
   if (err is DioException) {
@@ -31,8 +38,12 @@ String formatApiError(dynamic err) {
 }
 
 class DioClient {
+  static const Duration _getCacheLifetime = Duration(seconds: 30);
+
   late final Dio dio;
   late final CookieJar _cookieJar;
+  final Map<String, _CachedResponse> _responseCache = {};
+  final Map<String, Future<Response<dynamic>>> _inFlightGets = {};
   UnauthorizedCallback? onUnauthorized;
 
   DioClient._internal(this.dio, this._cookieJar);
@@ -48,8 +59,10 @@ class DioClient {
     final dio = Dio(
       BaseOptions(
         baseUrl: AppConfig.baseUrl,
-        connectTimeout: const Duration(milliseconds: AppConfig.connectTimeoutMs),
-        receiveTimeout: const Duration(milliseconds: AppConfig.receiveTimeoutMs),
+        connectTimeout:
+            const Duration(milliseconds: AppConfig.connectTimeoutMs),
+        receiveTimeout:
+            const Duration(milliseconds: AppConfig.receiveTimeoutMs),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -105,8 +118,10 @@ class DioClient {
                   );
 
                   if (refreshResp.statusCode == 200) {
-                    final newAccess = refreshResp.data['access_token']?.toString();
-                    final newRefresh = refreshResp.data['refresh_token']?.toString();
+                    final newAccess =
+                        refreshResp.data['access_token']?.toString();
+                    final newRefresh =
+                        refreshResp.data['refresh_token']?.toString();
 
                     if (newAccess != null && newAccess.isNotEmpty) {
                       await StorageService.saveTokens(
@@ -115,8 +130,10 @@ class DioClient {
                       );
 
                       // Retry the original request with new access token
-                      error.requestOptions.headers['Authorization'] = 'Bearer $newAccess';
-                      final clonedRequest = await dio.fetch(error.requestOptions);
+                      error.requestOptions.headers['Authorization'] =
+                          'Bearer $newAccess';
+                      final clonedRequest =
+                          await dio.fetch(error.requestOptions);
                       return handler.resolve(clonedRequest);
                     }
                   }
@@ -128,6 +145,7 @@ class DioClient {
               // Genuinely unauthenticated / expired -> clear session & trigger logout callback
               await StorageService.clearSession();
               await client.clearCookies();
+              client.clearResponseCache();
               client.onUnauthorized?.call();
             }
           }
@@ -143,23 +161,103 @@ class DioClient {
     await _cookieJar.deleteAll();
   }
 
-  Future<Response> get(String path, {Map<String, dynamic>? queryParameters, Options? options}) async {
-    return await dio.get(path, queryParameters: queryParameters, options: options);
+  void clearResponseCache() {
+    _responseCache.clear();
   }
 
-  Future<Response> post(String path, {dynamic data, Map<String, dynamic>? queryParameters, Options? options}) async {
-    return await dio.post(path, data: data, queryParameters: queryParameters, options: options);
+  String _getCacheKey(
+    String path,
+    Map<String, dynamic>? queryParameters,
+  ) {
+    if (queryParameters == null || queryParameters.isEmpty) return path;
+    final entries = queryParameters.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    final query = entries
+        .map((entry) =>
+            '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value.toString())}')
+        .join('&');
+    return '$path?$query';
   }
 
-  Future<Response> put(String path, {dynamic data, Map<String, dynamic>? queryParameters}) async {
-    return await dio.put(path, data: data, queryParameters: queryParameters);
+  bool _canCacheGet(String path, Options? options) {
+    final responseType = options?.responseType;
+    if (responseType == ResponseType.bytes ||
+        responseType == ResponseType.stream) {
+      return false;
+    }
+    // Authentication/session checks and payment polling must always be fresh.
+    return path != '/api/auth/me' &&
+        path != '/api/health' &&
+        !path.startsWith('/api/payments/status/');
   }
 
-  Future<Response> patch(String path, {dynamic data, Map<String, dynamic>? queryParameters}) async {
-    return await dio.patch(path, data: data, queryParameters: queryParameters);
+  Future<Response> get(
+    String path, {
+    Map<String, dynamic>? queryParameters,
+    Options? options,
+    bool useCache = true,
+  }) async {
+    final cacheable = useCache && _canCacheGet(path, options);
+    if (!cacheable) {
+      return dio.get(path, queryParameters: queryParameters, options: options);
+    }
+
+    final key = _getCacheKey(path, queryParameters);
+    final cached = _responseCache[key];
+    if (cached != null &&
+        DateTime.now().difference(cached.storedAt) < _getCacheLifetime) {
+      return cached.response;
+    }
+    if (cached != null) _responseCache.remove(key);
+
+    final existingRequest = _inFlightGets[key];
+    if (existingRequest != null) return existingRequest;
+
+    final request = dio.get(
+      path,
+      queryParameters: queryParameters,
+      options: options,
+    );
+    _inFlightGets[key] = request;
+    try {
+      final response = await request;
+      _responseCache[key] = _CachedResponse(response, DateTime.now());
+      return response;
+    } finally {
+      _inFlightGets.remove(key);
+    }
   }
 
-  Future<Response> delete(String path, {Map<String, dynamic>? queryParameters}) async {
-    return await dio.delete(path, queryParameters: queryParameters);
+  Future<Response> post(String path,
+      {dynamic data,
+      Map<String, dynamic>? queryParameters,
+      Options? options}) async {
+    final response = await dio.post(path,
+        data: data, queryParameters: queryParameters, options: options);
+    clearResponseCache();
+    return response;
+  }
+
+  Future<Response> put(String path,
+      {dynamic data, Map<String, dynamic>? queryParameters}) async {
+    final response =
+        await dio.put(path, data: data, queryParameters: queryParameters);
+    clearResponseCache();
+    return response;
+  }
+
+  Future<Response> patch(String path,
+      {dynamic data, Map<String, dynamic>? queryParameters}) async {
+    final response =
+        await dio.patch(path, data: data, queryParameters: queryParameters);
+    clearResponseCache();
+    return response;
+  }
+
+  Future<Response> delete(String path,
+      {Map<String, dynamic>? queryParameters}) async {
+    final response = await dio.delete(path, queryParameters: queryParameters);
+    clearResponseCache();
+    return response;
   }
 }

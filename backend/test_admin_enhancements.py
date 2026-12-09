@@ -28,24 +28,27 @@ class TestScheduleValidation(TestCase):
             })
         self.assertEqual(error.exception.status_code, 422)
 
-    def test_mock_uses_duration_and_removes_end_time(self):
-        start = self.future_date()
-        end = self.future_date(7)
+    def test_mock_is_available_without_a_schedule(self):
         result = _normalise_and_validate_schedule({
-            "test_type": "mock", "start_date": start, "start_time": "10:00",
-            "end_date": end, "end_time": "18:00", "duration_minutes": 45,
+            "test_type": "mock", "duration_minutes": 45,
         })
+        self.assertIsNone(result["start_date"])
+        self.assertIsNone(result["start_time"])
+        self.assertIsNone(result["end_date"])
         self.assertIsNone(result["end_time"])
         start_dt, end_dt = _parse_scheduled(result)
         self.assertGreater(end_dt, start_dt)
 
-    def test_mock_end_date_cannot_precede_start(self):
-        with self.assertRaises(HTTPException):
-            _normalise_and_validate_schedule({
-                "test_type": "mock", "start_date": self.future_date(5),
-                "start_time": "10:00", "end_date": self.future_date(2),
-                "duration_minutes": 45,
-            })
+    def test_mock_ignores_legacy_past_window(self):
+        result = _normalise_and_validate_schedule({
+            "test_type": "mock", "start_date": "2020-01-02",
+            "start_time": "10:00", "end_date": "2020-01-01",
+            "end_time": "09:00", "duration_minutes": 45,
+        })
+        self.assertIsNone(result["scheduled_date"])
+        start_dt, end_dt = _parse_scheduled(result)
+        self.assertLess(start_dt, datetime.now(timezone.utc))
+        self.assertGreater(end_dt, datetime.now(timezone.utc))
 
 
 class _UpdateResult:

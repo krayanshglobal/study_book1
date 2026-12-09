@@ -129,7 +129,6 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
         dioClient.get(ApiEndpoints.tests, queryParameters: {'class_level': cl}),
         dioClient.get(ApiEndpoints.discussions, queryParameters: {'class_level': cl}),
         dioClient.get(ApiEndpoints.flashcards, queryParameters: {'class_level': cl}),
-        dioClient.get(ApiEndpoints.questions, queryParameters: {'class_level': cl, 'limit': 100}),
       ]);
 
       debugPrint('GET ${ApiEndpoints.notes} Status: ${results[0].statusCode}, Records: ${(results[0].data['items'] as List?)?.length}');
@@ -137,7 +136,6 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
       debugPrint('GET ${ApiEndpoints.tests} Status: ${results[2].statusCode}, Records: ${(results[2].data['items'] as List?)?.length}');
       debugPrint('GET ${ApiEndpoints.discussions} Status: ${results[3].statusCode}, Records: ${(results[3].data['items'] as List?)?.length}');
       debugPrint('GET ${ApiEndpoints.flashcards} Status: ${results[4].statusCode}, Records: ${(results[4].data['items'] as List?)?.length}');
-      debugPrint('GET ${ApiEndpoints.questions} Status: ${results[5].statusCode}, Records: ${(results[5].data['items'] as List?)?.length}');
       debugPrint('==================================================');
 
       final fetchedNotes = List<Map>.from(results[0].data['items'] ?? []);
@@ -145,44 +143,6 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
       final fetchedTests = List<Map>.from(results[2].data['items'] ?? []);
       final fetchedDiscussions = List<Map>.from(results[3].data['items'] ?? []);
       final fetchedFlashcards = List<Map>.from(results[4].data['items'] ?? []);
-      final fetchedQuestions = List<Map>.from(results[5].data['items'] ?? []);
-
-      // Requirement 3: If notes or flashcards are empty, derive content from fetched Question Bank questions
-      if (fetchedNotes.isEmpty && fetchedQuestions.isNotEmpty) {
-        for (var q in fetchedQuestions) {
-          final topic = q['topic']?.toString().trim() ?? 'General';
-          final subject = q['subject']?.toString().trim() ?? 'maths';
-          final qText = q['question_text']?.toString() ?? '';
-          final exp = q['explanation']?.toString() ?? '';
-          fetchedNotes.add({
-            '_id': q['_id'] ?? q['id'] ?? '',
-            'title': topic.isNotEmpty ? topic : 'Practice Note',
-            'content': '<b>Question:</b><br/>$qText${exp.isNotEmpty ? '<br/><br/><b>Explanation:</b><br/>$exp' : ''}',
-            'subject': subject,
-            'class_level': q['class_level'] ?? cl,
-            'topic': topic,
-            'created_at': q['created_at'] ?? q['published_at'],
-            'premium_only': false,
-          });
-        }
-      }
-
-      if (fetchedFlashcards.isEmpty && fetchedQuestions.isNotEmpty) {
-        for (var q in fetchedQuestions) {
-          final topic = q['topic']?.toString().trim() ?? 'General';
-          final qText = q['question_text']?.toString() ?? '';
-          final ans = q['correct_answer_text']?.toString() ?? q['explanation']?.toString() ?? 'Refer to study notes';
-          fetchedFlashcards.add({
-            '_id': q['_id'] ?? q['id'] ?? '',
-            'front': qText,
-            'back': ans,
-            'subject': q['subject'] ?? 'maths',
-            'class_level': q['class_level'] ?? cl,
-            'topic': topic,
-            'created_at': q['created_at'],
-          });
-        }
-      }
 
       if (!mounted) return;
       setState(() {

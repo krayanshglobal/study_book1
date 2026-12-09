@@ -240,17 +240,21 @@ export default function ManageTests() {
   const save = async () => {
     try {
       const payload = { ...form };
-      payload.scheduled_date = payload.start_date;
       if (!payload.title.trim()) { toast.error("Test title is required"); return; }
-      if (!payload.start_date || !payload.start_time) { toast.error("Start date and time are required"); return; }
-      const start = new Date(`${payload.start_date}T${payload.start_time}:00+05:30`);
-      if (!editing && start < new Date()) { toast.error("Start date and time cannot be in the past"); return; }
       if (payload.test_type === "final") {
+        payload.scheduled_date = payload.start_date;
+        if (!payload.start_date || !payload.start_time) { toast.error("Final tests require a start date and time"); return; }
         if (!payload.end_date || !payload.end_time) { toast.error("Final tests require an end date and time"); return; }
+        const start = new Date(`${payload.start_date}T${payload.start_time}:00+05:30`);
+        if (!editing && start < new Date()) { toast.error("Start date and time cannot be in the past"); return; }
         if (new Date(`${payload.end_date}T${payload.end_time}:00+05:30`) <= start) { toast.error("End date and time must be after the start"); return; }
       } else {
-        payload.end_time = null;
-        if (payload.end_date && payload.end_date < payload.start_date) { toast.error("End date cannot precede start date"); return; }
+        // Mock availability is controlled only by publish/unpublish.
+        delete payload.scheduled_date;
+        delete payload.start_date;
+        delete payload.start_time;
+        delete payload.end_date;
+        delete payload.end_time;
       }
       if (!payload.duration_minutes || payload.duration_minutes < 1) { toast.error("Duration must be at least one minute"); return; }
       if (payload.unlock_score_required === "" || payload.unlock_score_required === null) payload.unlock_score_required = null;
@@ -418,12 +422,14 @@ export default function ManageTests() {
                   <div><Label>Description</Label><Textarea rows={2} value={form.description} onChange={(e) => setF("description", e.target.value)} /></div>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     <div><Label>Class</Label><Select value={form.class_level} onValueChange={(v) => setF("class_level", v)}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger><SelectContent>{["8","9","10"].map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></div>
-                    <div><Label>Start date</Label><Input type="date" min={editing ? undefined : today} data-testid="test-date-input" value={form.start_date || ""} onChange={(e) => setF("start_date", e.target.value)} className="mt-1" /></div>
-                    <div><Label>Start time (IST)</Label><Input type="time" value={form.start_time} onChange={(e) => setF("start_time", e.target.value)} className="mt-1" /></div>
-                    <div><Label>{form.test_type === "mock" ? "Optional end date" : "End date"}</Label><Input type="date" min={form.start_date || today} value={form.end_date || ""} onChange={(e) => setF("end_date", e.target.value)} className="mt-1" /></div>
-                    {form.test_type === "final" && <div><Label>End time (IST)</Label><Input type="time" value={form.end_time || ""} onChange={(e) => setF("end_time", e.target.value)} className="mt-1" /></div>}
+                    {form.test_type === "final" && <>
+                      <div><Label>Start date</Label><Input type="date" min={editing ? undefined : today} data-testid="test-date-input" value={form.start_date || ""} onChange={(e) => setF("start_date", e.target.value)} className="mt-1" /></div>
+                      <div><Label>Start time (IST)</Label><Input type="time" value={form.start_time || ""} onChange={(e) => setF("start_time", e.target.value)} className="mt-1" /></div>
+                      <div><Label>End date</Label><Input type="date" min={form.start_date || today} value={form.end_date || ""} onChange={(e) => setF("end_date", e.target.value)} className="mt-1" /></div>
+                      <div><Label>End time (IST)</Label><Input type="time" value={form.end_time || ""} onChange={(e) => setF("end_time", e.target.value)} className="mt-1" /></div>
+                    </>}
                   </div>
-                  {form.test_type === "mock" && <p className="text-xs text-[#64748B]">Mock tests use the duration only. They remain available until unpublished, or through the optional end date.</p>}
+                  {form.test_type === "mock" && <p className="text-xs text-[#64748B]">Mock tests use the duration only. Once published, students can attend at any time until you unpublish or delete the test.</p>}
                   <div className="grid grid-cols-3 gap-3">
                     <div><Label>Duration (min)</Label><Input type="number" value={form.duration_minutes} onChange={(e) => setF("duration_minutes", parseInt(e.target.value))} className="mt-1" /></div>
                     <div className="flex items-end gap-2"><Switch checked={form.negative_marking} onCheckedChange={(v) => setF("negative_marking", v)} id="neg" /><Label htmlFor="neg">Negative marking</Label></div>
@@ -759,7 +765,7 @@ export default function ManageTests() {
                   <Badge className={t.premium_only ? "bg-amber-500" : "bg-emerald-600"}>{t.premium_only ? "PREMIUM" : "FREE"}</Badge>
                 </div>
                 <div className="mt-3 font-serif text-xl text-[#0F1B4C] font-semibold">{t.title}</div>
-                <div className="text-xs text-[#64748B] mt-1">Class {t.class_level} · {t.start_date || t.scheduled_date} at {t.start_time} IST {t.test_type === "mock" ? `· ${t.duration_minutes} min${t.end_date ? ` · available until ${t.end_date}` : " · until unpublished"}` : `· ends ${t.end_date || t.scheduled_date} ${t.end_time} IST`} · {t.question_ids?.length || 0} qns</div>
+                <div className="text-xs text-[#64748B] mt-1">Class {t.class_level} {t.test_type === "mock" ? `· available anytime · ${t.duration_minutes} min · until unpublished` : `· ${t.start_date || t.scheduled_date} ${t.start_time} IST · ends ${t.end_date || t.scheduled_date} ${t.end_time} IST`} · {t.question_ids?.length || 0} qns</div>
               </div>
               <div className="flex flex-col items-end gap-2">
                 <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); openEdit(t); }} data-testid={`test-edit-${t._id}`}><Pencil size={16} /></Button>

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/dio_client.dart';
+import '../../../core/api/api_endpoints.dart';
 import '../../../core/models/user_model.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/storage_service.dart';
@@ -49,7 +52,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (savedUser != null) {
       state = AuthState(user: savedUser, isLoading: false);
     } else {
-      state = state.copyWith(isLoading: true, error: null);
+      // Do not hold the splash screen while a free backend instance wakes.
+      // Show login immediately and warm the server in the background.
+      state = const AuthState(user: null, isLoading: false);
+      unawaited(_warmBackend());
+      return;
     }
 
     // 2. Validate session against backend in background
@@ -63,19 +70,23 @@ class AuthNotifier extends StateNotifier<AuthState> {
         state = const AuthState(user: null, isLoading: false);
       } else {
         // Network error / offline -> keep saved user logged in
-        if (savedUser != null) {
-          state = AuthState(user: savedUser, isLoading: false);
-        } else {
-          state = const AuthState(user: null, isLoading: false);
-        }
+        state = AuthState(user: savedUser, isLoading: false);
       }
     }
   }
 
-  Future<bool> login(String email, String password) async {
+  Future<void> _warmBackend() async {
+    try {
+      await dioClient.get(ApiEndpoints.health, useCache: false);
+    } catch (_) {
+      // Warming is best-effort; the actual action will show a useful error.
+    }
+  }
+
+  Future<bool> login(String identifier, String password) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final user = await _authService.login(email, password);
+      final user = await _authService.login(identifier, password);
       state = AuthState(user: user, isLoading: false);
       return true;
     } catch (e) {
@@ -173,7 +184,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String email,
     required String phone,
     required String password,
-    String? classLevel,
+    required String classLevel,
     String? referralCode,
     String? verificationToken,
   }) async {

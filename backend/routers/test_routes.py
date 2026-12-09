@@ -47,28 +47,42 @@ def _user_id_variants(val) -> list:
 
 def _parse_scheduled(test: dict) -> tuple:
     """Return (start_dt, end_dt) timezone-aware IST datetimes for a test."""
+    # Mock tests are controlled only by their published state. Once published,
+    # a student can start one at any time and receives the configured duration.
+    if test.get("test_type", "mock") == "mock":
+        return (
+            datetime.min.replace(tzinfo=timezone.utc),
+            datetime.max.replace(tzinfo=timezone.utc),
+        )
+
     date_str = test.get("start_date") or test.get("scheduled_date")
     start_dt = datetime.fromisoformat(f"{date_str}T{test.get('start_time', '20:00')}:00+05:30")
-    if test.get("test_type", "mock") == "mock":
-        if test.get("end_date"):
-            end_dt = datetime.fromisoformat(f"{test['end_date']}T23:59:59+05:30")
-        else:
-            end_dt = datetime.max.replace(tzinfo=timezone.utc)
-    else:
-        end_date = test.get("end_date") or date_str
-        end_time = test.get("end_time") or "21:00"
-        end_dt = datetime.fromisoformat(f"{end_date}T{end_time}:00+05:30")
+    end_date = test.get("end_date") or date_str
+    end_time = test.get("end_time") or "21:00"
+    end_dt = datetime.fromisoformat(f"{end_date}T{end_time}:00+05:30")
     return start_dt, end_dt
 
 
 def _normalise_and_validate_schedule(doc: dict, *, allow_past: bool = False) -> dict:
+    if int(doc.get("duration_minutes") or 0) <= 0:
+        raise HTTPException(status_code=422, detail="Duration must be greater than zero")
+
+    if doc.get("test_type", "mock") == "mock":
+        # Mock availability is an explicit admin publish/unpublish decision,
+        # never a calendar window. Clear legacy scheduling values so every
+        # client receives an unambiguous contract.
+        doc["scheduled_date"] = None
+        doc["start_date"] = None
+        doc["start_time"] = None
+        doc["end_date"] = None
+        doc["end_time"] = None
+        return doc
+
     start_date = doc.get("start_date") or doc.get("scheduled_date")
     if not start_date:
         raise HTTPException(status_code=422, detail="Start date is required")
     doc["start_date"] = start_date
     doc["scheduled_date"] = start_date  # legacy compatibility
-    if int(doc.get("duration_minutes") or 0) <= 0:
-        raise HTTPException(status_code=422, detail="Duration must be greater than zero")
     try:
         start_dt = datetime.fromisoformat(
             f"{start_date}T{doc.get('start_time') or '20:00'}:00+05:30"
@@ -78,27 +92,17 @@ def _normalise_and_validate_schedule(doc: dict, *, allow_past: bool = False) -> 
     if not allow_past and start_dt < datetime.now(timezone.utc):
         raise HTTPException(status_code=422, detail="Start date and time cannot be in the past")
 
-    if doc.get("test_type", "mock") == "mock":
-        doc["end_time"] = None
-        if doc.get("end_date"):
-            try:
-                end_day = datetime.fromisoformat(f"{doc['end_date']}T23:59:59+05:30")
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail="Invalid end date") from exc
-            if end_day < start_dt:
-                raise HTTPException(status_code=422, detail="End date cannot precede start date")
-    else:
-        doc["end_date"] = doc.get("end_date") or start_date
-        if not doc.get("end_time"):
-            raise HTTPException(status_code=422, detail="End time is required for final tests")
-        try:
-            end_dt = datetime.fromisoformat(
-                f"{doc['end_date']}T{doc['end_time']}:00+05:30"
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail="Invalid end date or time") from exc
-        if end_dt <= start_dt:
-            raise HTTPException(status_code=422, detail="End date and time must be after start date and time")
+    doc["end_date"] = doc.get("end_date") or start_date
+    if not doc.get("end_time"):
+        raise HTTPException(status_code=422, detail="End time is required for final tests")
+    try:
+        end_dt = datetime.fromisoformat(
+            f"{doc['end_date']}T{doc['end_time']}:00+05:30"
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid end date or time") from exc
+    if end_dt <= start_dt:
+        raise HTTPException(status_code=422, detail="End date and time must be after start date and time")
     return doc
 
 
@@ -183,7 +187,16 @@ async def list_tests(
 async def upcoming(user=Depends(get_current_user)):
     from server import db
     today = datetime.now(timezone.utc).date().isoformat()
-    q: dict = {"is_published": True, "scheduled_date": {"$gte": today}}
+    q: dict = {
+        "is_published": True,
+        "$and": [{
+            "$or": [
+                {"test_type": "mock"},
+                {"test_type": {"$exists": False}},
+                {"scheduled_date": {"$gte": today}},
+            ]
+        }],
+    }
     if user.get("class_level"):
         q["class_level"] = user["class_level"]
 
@@ -202,10 +215,12 @@ async def upcoming(user=Depends(get_current_user)):
             elif ObjectId.is_valid(str(test_id or "")):
                 submitted_test_ids.append(ObjectId(str(test_id)))
         if submitted_test_ids:
-            q["$or"] = [
-                {"test_type": {"$ne": "mock"}},
-                {"_id": {"$nin": submitted_test_ids}},
-            ]
+            q["$and"].append({
+                "$or": [
+                    {"test_type": {"$ne": "mock"}},
+                    {"_id": {"$nin": submitted_test_ids}},
+                ]
+            })
 
     # Include every relevant newly published test in the notification feed.
     cursor = db.tests.find(q).sort("scheduled_date", 1).limit(100)

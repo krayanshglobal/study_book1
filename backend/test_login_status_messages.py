@@ -29,6 +29,7 @@ class TestLoginStatusMessages(unittest.IsolatedAsyncioTestCase):
         self.attempts = SimpleNamespace(
             find_one=AsyncMock(return_value=None),
             update_one=AsyncMock(),
+            delete_one=AsyncMock(),
         )
         server.db = SimpleNamespace(
             users=self.users,
@@ -66,7 +67,33 @@ class TestLoginStatusMessages(unittest.IsolatedAsyncioTestCase):
                 _request(),
                 Response(),
             )
-        self.assertIn("Mobile OTP", raised.exception.detail)
+        self.assertIn("does not have a password", raised.exception.detail)
+
+    async def test_phone_and_password_login_uses_normalized_phone(self):
+        self.users.find_one.return_value = {
+            "_id": "student-id",
+            "email": "student@example.com",
+            "phone": "9876543210",
+            "role": "student",
+            "password_hash": hash_password("Correct@123"),
+        }
+        user = await login(
+            LoginInput(email="+91 98765-43210", password="Correct@123"),
+            _request(),
+            Response(),
+        )
+        self.users.find_one.assert_awaited_once_with({"phone": "9876543210"})
+        self.assertEqual(user["email"], "student@example.com")
+
+    async def test_invalid_identifier_has_clear_status(self):
+        with self.assertRaises(HTTPException) as raised:
+            await login(
+                LoginInput(email="studentexample.com", password="Wrong@123"),
+                _request(),
+                Response(),
+            )
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertIn("valid email address", raised.exception.detail)
 
 
 if __name__ == "__main__":

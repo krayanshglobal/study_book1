@@ -44,7 +44,6 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _editing = false;
   bool _saving = false;
-  bool _requestingClass = false;
   bool _uploadingPhoto = false;
 
   final _nameCtrl = TextEditingController();
@@ -81,8 +80,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   Future<void> _saveProfile() async {
     final user = ref.read(authProvider).user;
+    if (user == null) return;
+
+    final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim();
-    if (email.isEmpty && user?.phoneAuth != true) {
+    final phone = _phoneCtrl.text.trim();
+    if (name.isEmpty) {
+      showToast(context, 'Full name is required', isError: true);
+      return;
+    }
+    if (email.isEmpty && user.phoneAuth != true) {
       showToast(context, 'Email is required for password-based accounts',
           isError: true);
       return;
@@ -93,13 +100,31 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           isError: true);
       return;
     }
+    if (!user.isAdmin && _selectedClass.isEmpty) {
+      showToast(context, 'Please select your class', isError: true);
+      return;
+    }
+
+    final currentClass = user.classLevel ?? '';
+    final classChanged = !user.isAdmin &&
+        _selectedClass.isNotEmpty &&
+        _selectedClass != currentClass;
+
     setState(() => _saving = true);
     try {
-      final response = await dioClient.post('/api/auth/profile', data: {
-        'name': _nameCtrl.text.trim(),
+      final profileData = <String, dynamic>{
+        'name': name,
         'email': email,
-        'phone': _phoneCtrl.text.trim(),
-      });
+        'phone': phone,
+      };
+      // Older accounts without a class can set it immediately. Existing
+      // students use the approval workflow for any class change.
+      if (!user.isAdmin && currentClass.isEmpty) {
+        profileData['class_level'] = _selectedClass;
+      }
+
+      final response =
+          await dioClient.post('/api/auth/profile', data: profileData);
       final updatedUser = Map<String, dynamic>.from(response.data as Map);
       final returnedEmail =
           updatedUser['email']?.toString().trim().toLowerCase() ?? '';
@@ -116,37 +141,26 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         }
         return;
       }
+
+      if (classChanged && currentClass.isNotEmpty) {
+        await dioClient.post('/api/auth/profile/request-class-change', data: {
+          'requested_class': _selectedClass,
+        });
+      }
+
       await ref.read(authProvider.notifier).applyUpdatedUser(updatedUser);
       if (!mounted) return;
       setState(() => _editing = false);
-      showToast(context, 'Profile updated');
+      showToast(
+        context,
+        classChanged && currentClass.isNotEmpty
+            ? 'Profile updated. Class change request sent for admin approval.'
+            : 'Profile updated successfully',
+      );
     } catch (e) {
       if (mounted) showToast(context, formatApiError(e), isError: true);
     } finally {
       if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _requestClassChange() async {
-    final user = ref.read(authProvider).user;
-    if (_selectedClass.isEmpty || _selectedClass == user?.classLevel) {
-      showToast(context, 'Select a different class to request a change',
-          isError: true);
-      return;
-    }
-    setState(() => _requestingClass = true);
-    try {
-      await dioClient.post('/api/auth/profile/request-class-change', data: {
-        'requested_class': _selectedClass,
-      });
-      if (!mounted) return;
-      setState(() => _editing = false);
-      showToast(
-          context, 'Class change request submitted. Awaiting admin approval.');
-    } catch (e) {
-      if (mounted) showToast(context, formatApiError(e), isError: true);
-    } finally {
-      if (mounted) setState(() => _requestingClass = false);
     }
   }
 
@@ -318,12 +332,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   selectedClass: _selectedClass,
                   currentClass: user.classLevel,
                   saving: _saving,
-                  requestingClass: _requestingClass,
                   emailOptional: user.phoneAuth,
+                  showClass: !user.isAdmin,
                   onClassChanged: (v) =>
                       setState(() => _selectedClass = v ?? ''),
                   onSave: _saveProfile,
-                  onRequestClass: _requestClassChange,
                   onCancel: () => setState(() => _editing = false),
                 ),
               )
@@ -668,6 +681,19 @@ class _ProfileHeader extends StatelessWidget {
               ),
             ],
           ),
+          Positioned(
+            right: -8,
+            top: -8,
+            child: IconButton(
+              tooltip: 'Edit profile',
+              onPressed: onEdit,
+              style: IconButton.styleFrom(
+                backgroundColor: Colors.white.withAlpha(28),
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(Icons.edit_rounded, size: 18),
+            ),
+          ),
         ],
       ),
     );
@@ -902,11 +928,10 @@ class _EditForm extends StatelessWidget {
   final String selectedClass;
   final String? currentClass;
   final bool saving;
-  final bool requestingClass;
   final bool emailOptional;
+  final bool showClass;
   final ValueChanged<String?> onClassChanged;
   final VoidCallback onSave;
-  final VoidCallback onRequestClass;
   final VoidCallback onCancel;
 
   const _EditForm({
@@ -916,11 +941,10 @@ class _EditForm extends StatelessWidget {
     required this.selectedClass,
     required this.currentClass,
     required this.saving,
-    required this.requestingClass,
     required this.emailOptional,
+    required this.showClass,
     required this.onClassChanged,
     required this.onSave,
-    required this.onRequestClass,
     required this.onCancel,
   });
 
@@ -989,27 +1013,31 @@ class _EditForm extends StatelessWidget {
             keyboardType: TextInputType.phone,
             style: GoogleFonts.inter(fontSize: 14),
           ),
-          const SizedBox(height: 14),
-          _label('Class (change requires admin approval)'),
-          DropdownButtonFormField<String>(
-            initialValue: selectedClass.isNotEmpty ? selectedClass : null,
-            decoration: _inputDec('Select class'),
-            items: const [
-              DropdownMenuItem(value: '8', child: Text('Class 8')),
-              DropdownMenuItem(value: '9', child: Text('Class 9')),
-              DropdownMenuItem(value: '10', child: Text('Class 10')),
-            ],
-            onChanged: onClassChanged,
-          ),
-          if (selectedClass.isNotEmpty && selectedClass != currentClass)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                'Changing class requires admin approval.',
-                style: GoogleFonts.inter(
-                    fontSize: 11, color: const Color(0xFFD97706)),
-              ),
+          if (showClass) ...[
+            const SizedBox(height: 14),
+            _label('Class *'),
+            DropdownButtonFormField<String>(
+              initialValue: selectedClass.isNotEmpty ? selectedClass : null,
+              decoration: _inputDec('Select class'),
+              items: const [
+                DropdownMenuItem(value: '8', child: Text('Class 8')),
+                DropdownMenuItem(value: '9', child: Text('Class 9')),
+                DropdownMenuItem(value: '10', child: Text('Class 10')),
+              ],
+              onChanged: saving ? null : onClassChanged,
             ),
+            if (selectedClass.isNotEmpty && selectedClass != currentClass)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  currentClass == null || currentClass!.isEmpty
+                      ? 'Your selected class will be saved with your profile.'
+                      : 'This class change will be sent for admin approval when you save.',
+                  style: GoogleFonts.inter(
+                      fontSize: 11, color: const Color(0xFFD97706)),
+                ),
+              ),
+          ],
           const SizedBox(height: 20),
           Row(
             children: [
@@ -1028,7 +1056,7 @@ class _EditForm extends StatelessWidget {
                         height: 16,
                         child: CircularProgressIndicator(
                             strokeWidth: 2, color: Colors.white))
-                    : Text('Save',
+                    : Text('Save changes',
                         style: GoogleFonts.inter(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -1043,23 +1071,6 @@ class _EditForm extends StatelessWidget {
               ),
             ],
           ),
-          if (selectedClass.isNotEmpty && selectedClass != currentClass) ...[
-            const SizedBox(height: 8),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(99)),
-              ),
-              onPressed: requestingClass ? null : onRequestClass,
-              child: Text(
-                requestingClass
-                    ? 'Submitting…'
-                    : 'Request class change → Class $selectedClass',
-                style: GoogleFonts.inter(
-                    fontSize: 12, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
         ],
       ),
     );

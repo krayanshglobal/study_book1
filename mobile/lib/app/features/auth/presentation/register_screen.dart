@@ -125,6 +125,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
+    if (_classLevel == null || _classLevel!.isEmpty) {
+      showToast(context, 'Please select your class', isError: true);
+      return;
+    }
+
     if (!_phoneVerified) {
       showToast(context, 'Please verify your mobile number first.',
           isError: true);
@@ -136,7 +141,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
           email: _emailCtrl.text.trim(),
           phone: _phoneCtrl.text.trim(),
           password: _passwordCtrl.text,
-          classLevel: _classLevel,
+          classLevel: _classLevel!,
           referralCode: _referralCtrl.text.trim().isEmpty
               ? null
               : _referralCtrl.text.trim(),
@@ -423,8 +428,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
 
                                 DropdownButtonFormField<String>(
                                   initialValue: _classLevel,
+                                  autovalidateMode:
+                                      AutovalidateMode.onUserInteraction,
                                   decoration: InputDecoration(
-                                    labelText: 'Class (optional)',
+                                    labelText: 'Class *',
                                     filled: true,
                                     fillColor: AppColors.slate50,
                                     prefixIcon: const Icon(
@@ -460,6 +467,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen>
                                       .toList(),
                                   onChanged: (v) =>
                                       setState(() => _classLevel = v),
+                                  validator: (v) => v == null || v.isEmpty
+                                      ? 'Class is required'
+                                      : null,
                                 ),
                                 const SizedBox(height: 16),
                                 CustomTextField(

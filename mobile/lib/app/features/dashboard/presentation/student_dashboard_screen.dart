@@ -41,8 +41,10 @@ String _fmtPromoCountdown(Duration d) {
 
 DateTime? _parseTestTime(Map t, String field) {
   try {
-    final date = t['scheduled_date'] as String;
-    final time = (t[field] as String?) ?? '20:00';
+    final isEnd = field == 'end_time';
+    final date = (isEnd ? t['end_date'] : t['start_date']) as String? ??
+        t['scheduled_date'] as String;
+    final time = t[field] as String;
     // Test date/time fields are entered and stored as IST wall-clock values.
     return DateTime.parse('${date}T$time:00+05:30');
   } catch (_) {
@@ -235,10 +237,18 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     final myRank = _lb.indexWhere((x) => x['user_id'] == user?.id);
     final rankStr = myRank >= 0 ? '#${myRank + 1}' : '—';
 
-    // Find soonest upcoming test
+    // Published mock tests are immediately available. Final tests use their
+    // configured start/end window.
     Map? soonest;
     DateTime? soonestStart, soonestEnd;
+    bool isAnytimeMock = false;
     for (final t in _upcoming) {
+      if (t['test_type'] == 'mock') {
+        soonest = t;
+        soonestStart = now;
+        isAnytimeMock = true;
+        break;
+      }
       final start = _parseTestTime(t, 'start_time');
       final end = _parseTestTime(t, 'end_time');
       if (start == null || end == null || end.isBefore(now)) continue;
@@ -252,13 +262,16 @@ class _State extends ConsumerState<StudentDashboardScreen> {
         soonestEnd != null ? soonestEnd.difference(now) : Duration.zero;
     final msToStart =
         soonestStart != null ? soonestStart.difference(now) : Duration.zero;
-    final isLive = soonest != null &&
-        !msToStart.isNegative &&
-        msToStart.inSeconds <= 0 &&
-        !msToEnd.isNegative;
-    final showReminder = soonest != null &&
-        msToStart.isNegative == false &&
-        msToStart < const Duration(hours: 24);
+    final isLive = isAnytimeMock ||
+        (soonest != null &&
+            soonestStart != null &&
+            soonestEnd != null &&
+            !now.isBefore(soonestStart) &&
+            !now.isAfter(soonestEnd));
+    final showReminder = isAnytimeMock ||
+        (soonest != null &&
+            !msToStart.isNegative &&
+            msToStart < const Duration(hours: 24));
 
     final currentPromo = _promos.isNotEmpty ? _promos[_activePromoIndex] : null;
 
@@ -315,6 +328,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                       _TestReminderBanner(
                         soonest: soonest,
                         isLive: isLive,
+                        isAnytimeMock: isAnytimeMock,
                         msToEnd: msToEnd,
                         msToStart: msToStart,
                         onTap: () => context.push(!isPremium
@@ -330,6 +344,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                     _TestScheduleCard(
                       soonest: soonest,
                       soonestStart: soonestStart,
+                      isAnytimeMock: isAnytimeMock,
                       // Tests is a different stateful-shell branch. Use `go`
                       // so the bottom navigation switches to the Tests tab
                       // instead of stacking it over the current tab.
@@ -637,6 +652,168 @@ class _CompactAnnouncementBannerState
     });
   }
 
+  void _showAnnouncementDetails(Map announcement) {
+    final title = announcement['title']?.toString().trim() ?? '';
+    final body = announcement['body']?.toString().trim() ?? '';
+    final imageUrl = announcement['image_url']?.toString().trim() ?? '';
+    final createdAt = announcement['created_at']?.toString();
+    String dateLabel = '';
+
+    if (createdAt != null && createdAt.isNotEmpty) {
+      try {
+        final date = DateTime.parse(createdAt).toLocal();
+        const months = [
+          '',
+          'January',
+          'February',
+          'March',
+          'April',
+          'May',
+          'June',
+          'July',
+          'August',
+          'September',
+          'October',
+          'November',
+          'December',
+        ];
+        dateLabel = '${date.day} ${months[date.month]} ${date.year}';
+      } catch (_) {}
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => DraggableScrollableSheet(
+        initialChildSize: imageUrl.isEmpty ? 0.48 : 0.75,
+        minChildSize: 0.38,
+        maxChildSize: 0.92,
+        expand: false,
+        builder: (context, scrollController) => Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 10, 10, 4),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.slate300,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                      color: AppColors.slate600,
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  controller: scrollController,
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+                  children: [
+                    if (imageUrl.isNotEmpty) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: _AnnouncementImage(
+                          imageUrl: imageUrl,
+                          width: double.infinity,
+                          height: 230,
+                          borderRadius: BorderRadius.zero,
+                          fit: BoxFit.contain,
+                          backgroundColor: const Color(0xFF07112F),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                    ],
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF7DB),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.campaign_rounded,
+                                size: 15,
+                                color: Color(0xFFD97706),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'ANNOUNCEMENT',
+                                style: GoogleFonts.inter(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFFD97706),
+                                  letterSpacing: 1,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (dateLabel.isNotEmpty) ...[
+                          const Spacer(),
+                          Text(
+                            dateLabel,
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              color: AppColors.slate500,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      title.isEmpty ? 'Announcement' : title,
+                      style: GoogleFonts.fraunces(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navy,
+                        height: 1.15,
+                      ),
+                    ),
+                    if (body.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        body,
+                        style: GoogleFonts.inter(
+                          fontSize: 15,
+                          height: 1.55,
+                          color: AppColors.slate600,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _autoScrollTimer?.cancel();
@@ -699,7 +876,7 @@ class _CompactAnnouncementBannerState
                   child: Material(
                     color: Colors.transparent,
                     child: InkWell(
-                      onTap: () => context.push('/notifications'),
+                      onTap: () => _showAnnouncementDetails(a as Map),
                       borderRadius: BorderRadius.circular(20),
                       child: Ink(
                         decoration: BoxDecoration(
@@ -1344,11 +1521,13 @@ class _OffersEmptyCard extends StatelessWidget {
 class _TestScheduleCard extends StatelessWidget {
   final Map? soonest;
   final DateTime? soonestStart;
+  final bool isAnytimeMock;
   final VoidCallback onViewSchedule;
 
   const _TestScheduleCard({
     required this.soonest,
     required this.soonestStart,
+    required this.isAnytimeMock,
     required this.onViewSchedule,
   });
 
@@ -1416,7 +1595,19 @@ class _TestScheduleCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                if (soonestStart != null) ...[
+                if (isAnytimeMock) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    'Available anytime until the admin unpublishes it',
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.blue,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ] else if (soonestStart != null) ...[
                   const SizedBox(height: 3),
                   Row(
                     children: [
@@ -2269,6 +2460,7 @@ class _GradientCTA extends StatelessWidget {
 class _TestReminderBanner extends StatelessWidget {
   final Map? soonest;
   final bool isLive;
+  final bool isAnytimeMock;
   final Duration msToEnd;
   final Duration msToStart;
   final VoidCallback onTap;
@@ -2276,6 +2468,7 @@ class _TestReminderBanner extends StatelessWidget {
   const _TestReminderBanner({
     required this.soonest,
     required this.isLive,
+    required this.isAnytimeMock,
     required this.msToEnd,
     required this.msToStart,
     required this.onTap,
@@ -2318,7 +2511,11 @@ class _TestReminderBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isLive ? 'TEST IS LIVE' : 'UPCOMING TEST',
+                  isAnytimeMock
+                      ? 'MOCK TEST AVAILABLE'
+                      : isLive
+                          ? 'TEST IS LIVE'
+                          : 'UPCOMING TEST',
                   style: GoogleFonts.inter(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
@@ -2336,8 +2533,9 @@ class _TestReminderBanner extends StatelessWidget {
                     children: [
                       TextSpan(text: (soonest?['title'] as String?) ?? ''),
                       TextSpan(
-                        text:
-                            ' — ${isLive ? 'ends ${_fmtCountdown(msToEnd)}' : _fmtCountdown(msToStart)}',
+                        text: isAnytimeMock
+                            ? ' — attend anytime'
+                            : ' — ${isLive ? 'ends ${_fmtCountdown(msToEnd)}' : _fmtCountdown(msToStart)}',
                         style: GoogleFonts.inter(
                             fontSize: 13,
                             color: AppColors.slate500,

@@ -42,6 +42,9 @@ async def list_notes(
     user=Depends(require_premium)
 ):
     from server import db
+    if user.get("role") == "student" and user.get("class_level"):
+        class_level = str(user["class_level"]).strip()
+
     q: dict = {}
     if class_level:
         q["class_level"] = class_level
@@ -135,6 +138,9 @@ async def list_discussions(
     _=Depends(require_premium)
 ):
     from server import db
+    if user.get("role") == "student" and user.get("class_level"):
+        class_level = str(user["class_level"]).strip()
+
     q = {}
     if class_level:
         q["class_level"] = class_level
@@ -290,6 +296,9 @@ async def list_flashcards(
     user=Depends(require_premium)
 ):
     from server import db
+    if user.get("role") == "student" and user.get("class_level"):
+        class_level = str(user["class_level"]).strip()
+
     q = {}
     if class_level and class_level.strip() != "all":
         q["class_level"] = class_level.strip()
@@ -315,20 +324,6 @@ async def list_flashcards(
 
     cursor = db.flashcards.find(q).sort("created_at", 1)
     items = await cursor.to_list(length=200)
-
-    # Fallback 1: If topic filter returned 0 items, search for all flashcards in this class_level
-    if not items and "class_level" in q:
-        fallback_q = {"class_level": q["class_level"]}
-        if "premium_only" in q:
-            fallback_q["premium_only"] = q["premium_only"]
-        cursor = db.flashcards.find(fallback_q).sort("created_at", 1)
-        items = await cursor.to_list(length=200)
-
-    # Fallback 2: If still 0 items, return all flashcards available
-    if not items:
-        fallback_q = {"premium_only": q["premium_only"]} if "premium_only" in q else {}
-        cursor = db.flashcards.find(fallback_q).sort("created_at", 1)
-        items = await cursor.to_list(length=200)
 
     is_premium = user["role"] in ("admin", "superadmin") or user.get("subscription_active", False)
     processed = []
@@ -482,5 +477,3 @@ async def delete_promo(pid: str, _=Depends(require_role("admin", "superadmin")))
     oid = _safe_oid(pid, "promo ID")
     await db.promos.delete_one({"_id": oid})
     return {"ok": True}
-
-

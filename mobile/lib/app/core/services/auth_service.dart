@@ -38,10 +38,12 @@ class AuthService {
     return user;
   }
 
-  Future<UserModel> login(String email, String password) async {
+  Future<UserModel> login(String identifier, String password) async {
     final resp = await dioClient.post(
       ApiEndpoints.login,
-      data: {'email': email, 'password': password},
+      // The backend keeps the historical `email` key for compatibility while
+      // accepting either an email address or a mobile number as its value.
+      data: {'email': identifier, 'password': password},
     );
     final user = UserModel.fromJson(resp.data as Map<String, dynamic>);
     final accessToken = resp.data['access_token']?.toString();
@@ -164,7 +166,7 @@ class AuthService {
     required String email,
     required String phone,
     required String password,
-    String? classLevel,
+    required String classLevel,
     String? referralCode,
     String? verificationToken,
   }) async {
@@ -173,8 +175,8 @@ class AuthService {
       'email': email,
       'phone': phone,
       'password': password,
+      'class_level': classLevel,
     };
-    if (classLevel != null) body['class_level'] = classLevel;
     if (referralCode != null && referralCode.isNotEmpty) {
       body['referral_code'] = referralCode;
     }
@@ -203,6 +205,7 @@ class AuthService {
     } catch (_) {}
     await StorageService.clearSession();
     await dioClient.clearCookies();
+    dioClient.clearResponseCache();
   }
 
   Future<void> forgotPassword(String email) async {

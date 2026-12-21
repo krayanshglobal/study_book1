@@ -158,7 +158,20 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     List leaderboard = [];
     Map? referrals;
     List announcements = [];
-    Map<String, dynamic>? dedication;
+    Map<String, dynamic>? dedication = {
+      'banner': {
+        'state': 'registration_closed',
+        'title': 'Monthly Dedication Test',
+        'message':
+            'Registration is open only from the 1st to the 10th of every month.',
+        'button_label': 'Registration Closed',
+        'button_enabled': false,
+        'dedication_percentage': 0,
+        'streak_days': 0,
+        'remaining_days': 0,
+        'today_status': 'not_joined',
+      },
+    };
     List<PromoModel> promos = [];
     double testPoints = 0;
 

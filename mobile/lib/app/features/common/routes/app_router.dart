@@ -104,11 +104,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       final bool isPremiumSection = loc == '/explorer' ||
           loc == '/questions' ||
           loc == '/daily-practice' ||
-          loc == '/tests' ||
           loc == '/videos' ||
           loc == '/leaderboard' ||
-          loc == '/my-analytics' ||
-          loc.startsWith('/tests/');
+          loc == '/my-analytics';
 
       if (loggedIn) {
         if (loc != '/' && isPublic) {

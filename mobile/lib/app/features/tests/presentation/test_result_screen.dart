@@ -195,7 +195,7 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
                       ),
                     ],
                   ),
-                  if (passed && _test?.testType == 'mock') ...[
+                  if (passed && _test?.testType == 'dedication') ...[
                     const SizedBox(height: 16),
                     Container(
                       padding: const EdgeInsets.all(12),

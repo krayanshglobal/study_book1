@@ -83,7 +83,7 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
     final endTimeCtrl = TextEditingController(text: '21:00');
     final durationCtrl = TextEditingController(text: '60');
     String classLevel = '10';
-    String testType = 'mock';
+    String testType = 'dedication';
     bool premiumOnly = false;
     bool isPublished = true;
 
@@ -124,11 +124,12 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                   initialValue: testType,
                   decoration: const InputDecoration(labelText: 'Type'),
                   items: const [
-                    DropdownMenuItem(value: 'mock', child: Text('Mock Test')),
+                    DropdownMenuItem(
+                        value: 'dedication', child: Text('Dedication Test')),
                     DropdownMenuItem(value: 'final', child: Text('Final Test')),
                   ],
                   onChanged: (v) =>
-                      setDialogState(() => testType = v ?? 'mock'),
+                      setDialogState(() => testType = v ?? 'dedication'),
                 ),
                 const SizedBox(height: 8),
                 if (testType == 'final') ...[
@@ -151,7 +152,12 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                       controller: endTimeCtrl,
                       decoration:
                           const InputDecoration(labelText: 'End Time (IST)')),
-                ] else
+                ] else ...[
+                  TextField(
+                      controller: startDateCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Dedication Date (YYYY-MM-DD)')),
+                  const SizedBox(height: 8),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
@@ -160,11 +166,12 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      'Students can attend this mock test at any time while it is published.',
+                      'This daily test counts toward the monthly Dedication challenge. Students must answer at least 50% of its questions.',
                       style: GoogleFonts.inter(
                           fontSize: 12, color: AppColors.slate600),
                     ),
                   ),
+                ],
                 const SizedBox(height: 8),
                 TextField(
                   controller: durationCtrl,
@@ -208,6 +215,12 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                       isError: true);
                   return;
                 }
+                if (testType == 'dedication' &&
+                    startDateCtrl.text.trim().isEmpty) {
+                  showToast(context, 'Dedication Test date is required',
+                      isError: true);
+                  return;
+                }
                 Navigator.pop(ctx);
                 try {
                   if (!context.mounted) return;
@@ -230,6 +243,8 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                       'end_date': endDateCtrl.text.trim(),
                       'end_time': endTimeCtrl.text.trim(),
                     });
+                  } else {
+                    body['dedication_date'] = startDateCtrl.text.trim();
                   }
                   await dioClient.post(ApiEndpoints.tests, data: body);
                   if (!mounted) return;
@@ -294,7 +309,10 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                                         : AppColors.blue.withAlpha(20),
                                     borderRadius: BorderRadius.circular(6),
                                   ),
-                                  child: Text(t.testType.toUpperCase(),
+                                  child: Text(
+                                      t.testType == 'dedication'
+                                          ? 'DEDICATION TEST'
+                                          : 'FINAL TEST',
                                       style: GoogleFonts.inter(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w700,
@@ -341,8 +359,8 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.navy)),
                             Text(
-                                t.testType == 'mock'
-                                    ? 'Class ${t.classLevel} • Available anytime • ${t.durationMinutes} min'
+                                t.testType == 'dedication'
+                                    ? 'Class ${t.classLevel} • ${t.dedicationDate.isEmpty ? "Legacy test" : t.dedicationDate} • ${t.durationMinutes} min'
                                     : 'Class ${t.classLevel} • ${t.scheduledDate} ${t.startTime}–${t.endDate.isNotEmpty ? t.endDate : t.scheduledDate} ${t.endTime} IST',
                                 style: GoogleFonts.inter(
                                     fontSize: 12, color: AppColors.slate500)),

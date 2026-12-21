@@ -781,7 +781,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Total points accumulated across mock and final exams.',
+                        'Total points accumulated across Dedication and Final Tests.',
                         style: GoogleFonts.inter(
                             fontSize: 12, color: AppColors.slate500),
                       ),
@@ -921,7 +921,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                                     ),
                                   ),
                                   child: Text(
-                                    isFinal ? 'FINAL EXAM' : 'MOCK TEST',
+                                    isFinal ? 'FINAL EXAM' : 'DEDICATION TEST',
                                     style: GoogleFonts.inter(
                                       fontSize: 9,
                                       fontWeight: FontWeight.w700,

@@ -123,8 +123,7 @@ class AppDrawer extends ConsumerWidget {
                   _NavItem(
                       icon: Icons.assignment_rounded,
                       label: 'Tests',
-                      route: '/tests',
-                      locked: user?.subscriptionActive != true),
+                      route: '/tests'),
                   _NavItem(
                       icon: Icons.play_circle_rounded,
                       label: 'Videos',

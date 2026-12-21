@@ -36,6 +36,14 @@ class ApiEndpoints {
   static String testLeaderboard(String id) => '/api/tests/$id/leaderboard';
   static String testAttempts(String id) => '/api/tests/$id/attempts';
 
+  // Monthly Dedication Test challenge
+  static const String dedicationStatus = '/api/dedication/status';
+  static const String dedicationJoin = '/api/dedication/join';
+  static const String dedicationHistory = '/api/dedication/history';
+  static const String adminDedicationPolls = '/api/admin/dedication/polls';
+  static const String adminDedicationEvaluate =
+      '/api/admin/dedication/evaluate';
+
   // Videos
   static const String videos = '/api/videos';
   static String videoDetail(String id) => '/api/videos/$id';

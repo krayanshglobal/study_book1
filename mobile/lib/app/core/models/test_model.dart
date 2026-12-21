@@ -2,10 +2,11 @@ class TestModel {
   final String id;
   final String title;
   final String description;
-  final String testType; // "mock", "final"
+  final String testType; // "dedication", "final" ("mock" is legacy)
   final String classLevel;
   final String subject;
   final String scheduledDate;
+  final String dedicationDate;
   final String startTime;
   final String endDate;
   final String endTime;
@@ -28,10 +29,11 @@ class TestModel {
     required this.id,
     required this.title,
     this.description = '',
-    this.testType = 'mock',
+    this.testType = 'dedication',
     required this.classLevel,
     this.subject = 'maths',
     required this.scheduledDate,
+    this.dedicationDate = '',
     this.startTime = '',
     this.endDate = '',
     this.endTime = '',
@@ -54,12 +56,15 @@ class TestModel {
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
       title: json['title']?.toString() ?? '',
       description: json['description']?.toString() ?? '',
-      testType: json['test_type']?.toString() ?? 'mock',
+      testType: json['test_type']?.toString() == 'mock'
+          ? 'dedication'
+          : (json['test_type']?.toString() ?? 'dedication'),
       classLevel: json['class_level']?.toString() ?? '10',
       subject: json['subject']?.toString() ?? 'maths',
       scheduledDate: json['start_date']?.toString() ??
           json['scheduled_date']?.toString() ??
           '',
+      dedicationDate: json['dedication_date']?.toString() ?? '',
       startTime: json['start_time']?.toString() ?? '',
       endDate: json['end_date']?.toString() ?? '',
       endTime: json['end_time']?.toString() ?? '',
@@ -90,11 +95,23 @@ DateTime? _testIstDateTime(String date, String time) {
   }
 }
 
-/// Mock tests are available whenever the admin keeps them published. Final
-/// tests are available only inside their configured start/end window.
+DateTime _istCalendarDate(DateTime value) =>
+    value.toUtc().add(const Duration(hours: 5, minutes: 30));
+
+/// Dated Dedication Tests are available on their assigned IST day. Legacy
+/// undated records remain available while published. Final tests retain their
+/// configured start/end window.
 bool isTestAvailableAt(TestModel test, DateTime now) {
   if (!test.isPublished) return false;
-  if (test.testType == 'mock') return true;
+  if (test.testType == 'dedication') {
+    if (test.dedicationDate.isEmpty) return true;
+    final today = _istCalendarDate(now);
+    final target = DateTime.tryParse(test.dedicationDate);
+    return target != null &&
+        today.year == target.year &&
+        today.month == target.month &&
+        today.day == target.day;
+  }
 
   final start = _testIstDateTime(test.scheduledDate, test.startTime);
   final end = _testIstDateTime(
@@ -106,7 +123,13 @@ bool isTestAvailableAt(TestModel test, DateTime now) {
 }
 
 bool hasTestWindowEndedAt(TestModel test, DateTime now) {
-  if (test.testType == 'mock') return false;
+  if (test.testType == 'dedication') {
+    if (test.dedicationDate.isEmpty) return false;
+    final today = _istCalendarDate(now);
+    final target = DateTime.tryParse(test.dedicationDate);
+    return target != null &&
+        DateTime(today.year, today.month, today.day).isAfter(target);
+  }
   final end = _testIstDateTime(
     test.endDate.isNotEmpty ? test.endDate : test.scheduledDate,
     test.endTime,

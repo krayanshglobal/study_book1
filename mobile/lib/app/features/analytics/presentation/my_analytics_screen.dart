@@ -319,7 +319,7 @@ class _MyAnalyticsScreenState extends ConsumerState<MyAnalyticsScreen>
                                     label: 'Performance Percentile Comparison'),
                                 SizedBox(height: 10),
                                 _FeatureBulletItem(
-                                    label: 'Mock Test Score Trend'),
+                                    label: 'Dedication Test Score Trend'),
                                 SizedBox(height: 10),
                                 _FeatureBulletItem(
                                     label:

@@ -23,6 +23,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 _question_lifecycle_task = None
+_dedication_lifecycle_task = None
 
 
 async def _question_lifecycle_loop():
@@ -34,6 +35,19 @@ async def _question_lifecycle_loop():
                 logger.info("Moved %s expired Daily 24h questions to Question Bank", moved)
         except Exception as exc:
             logger.error("Question lifecycle processing failed: %s", exc)
+        await asyncio.sleep(300)
+
+
+async def _dedication_lifecycle_loop():
+    """Evaluate elapsed Dedication Test days even when students are offline."""
+    from dedication_service import evaluate_all_active_participations
+    while True:
+        try:
+            processed = await evaluate_all_active_participations(db)
+            if processed:
+                logger.info("Evaluated %s active Dedication participation cycles", processed)
+        except Exception as exc:
+            logger.error("Dedication lifecycle processing failed: %s", exc, exc_info=True)
         await asyncio.sleep(300)
 
 # ─────────────────────────────────────────
@@ -73,6 +87,7 @@ from routers.test_routes import router as test_router
 from routers.misc_routes import router as misc_router
 from routers.analytics_routes import router as analytics_router
 from routers.study_features_routes import router as study_features_router
+from routers.dedication_routes import router as dedication_router
 
 # Root api router
 api_router = APIRouter(prefix="/api")
@@ -111,6 +126,7 @@ app.include_router(test_router)
 app.include_router(misc_router)
 app.include_router(analytics_router)
 app.include_router(study_features_router)
+app.include_router(dedication_router)
 
 # ─────────────────────────────────────────
 # CORS
@@ -374,7 +390,7 @@ async def _seed_test_credentials_file():
 
 @app.on_event("startup")
 async def _startup():
-    global _question_lifecycle_task
+    global _question_lifecycle_task, _dedication_lifecycle_task
     logger.info("C Maths API starting up...")
     try:
         # Verify MongoDB connectivity
@@ -401,6 +417,27 @@ async def _startup():
         await db.tests.create_index([("is_published", 1), ("class_level", 1), ("published_at", -1)])
         await db.test_attempts.create_index([("user_id", 1), ("test_id", 1)], unique=True)
         await db.test_attempts.create_index([("test_id", 1), ("score", -1)])
+        await db.dedication_polls.create_index("month_key", unique=True)
+        await db.dedication_participations.create_index(
+            [("user_id", 1), ("poll_id", 1)], unique=True
+        )
+        await db.dedication_participations.create_index(
+            [("status", 1), ("expires_at", 1)]
+        )
+        # Database-level protection against concurrent requests creating two
+        # active monthly cycles for the same student.
+        await db.dedication_participations.create_index(
+            [("user_id", 1)],
+            unique=True,
+            partialFilterExpression={"status": "active"},
+            name="one_active_dedication_poll_per_student",
+        )
+        await db.dedication_daily_records.create_index(
+            [("participation_id", 1), ("date", 1)], unique=True
+        )
+        await db.dedication_daily_records.create_index(
+            [("user_id", 1), ("date", -1)]
+        )
         await db.login_attempts.create_index("identifier")
         await db.password_reset_tokens.create_index("expires_at", expireAfterSeconds=0)
         await db.otp_codes.create_index("phone", unique=True)
@@ -470,6 +507,8 @@ async def _startup():
         await expire_daily_questions(db)
         if _question_lifecycle_task is None or _question_lifecycle_task.done():
             _question_lifecycle_task = asyncio.create_task(_question_lifecycle_loop())
+        if _dedication_lifecycle_task is None or _dedication_lifecycle_task.done():
+            _dedication_lifecycle_task = asyncio.create_task(_dedication_lifecycle_loop())
 
         # Automatic student_id backfill for any existing users without student_id
         from routers.auth_routes import _generate_student_id
@@ -485,12 +524,18 @@ async def _startup():
 
 @app.on_event("shutdown")
 async def _shutdown():
-    global _question_lifecycle_task
+    global _question_lifecycle_task, _dedication_lifecycle_task
     logger.info("C Maths API shutting down...")
     if _question_lifecycle_task:
         _question_lifecycle_task.cancel()
         try:
             await _question_lifecycle_task
+        except asyncio.CancelledError:
+            pass
+    if _dedication_lifecycle_task:
+        _dedication_lifecycle_task.cancel()
+        try:
+            await _dedication_lifecycle_task
         except asyncio.CancelledError:
             pass
     client.close()

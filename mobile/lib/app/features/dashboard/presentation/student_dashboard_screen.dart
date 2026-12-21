@@ -102,6 +102,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
   List _lb = [];
   Map? _refs;
   List _announcements = [];
+  Map<String, dynamic>? _dedication;
   List<PromoModel> _promos = [];
   double _testPoints = 0;
   int _activePromoIndex = 0;
@@ -157,16 +158,23 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     List leaderboard = [];
     Map? referrals;
     List announcements = [];
+    Map<String, dynamic>? dedication;
     List<PromoModel> promos = [];
     double testPoints = 0;
 
-    // Premium endpoints are intentionally not requested for free users. Safe
-    // dashboard data still loads even if any one request is unavailable.
+    // Dedication Tests are open to participating students independent of the
+    // premium plan, so their schedule and status are always requested.
+    try {
+      final response = await dioClient.get(ApiEndpoints.upcomingTests);
+      upcoming = response.data['items'] ?? [];
+    } catch (_) {}
+    try {
+      final response = await dioClient.get(ApiEndpoints.dedicationStatus);
+      dedication = Map<String, dynamic>.from(response.data as Map);
+    } catch (_) {}
+
+    // Other premium dashboard data remains plan-gated.
     if (user?.subscriptionActive == true) {
-      try {
-        final response = await dioClient.get(ApiEndpoints.upcomingTests);
-        upcoming = response.data['items'] ?? [];
-      } catch (_) {}
       try {
         final response = await dioClient.get(ApiEndpoints.leaderboard,
             queryParameters: {'class_level': user?.classLevel, 'limit': 5});
@@ -209,6 +217,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
       _lb = leaderboard;
       _refs = referrals;
       _announcements = announcements;
+      _dedication = dedication;
       _promos = promos;
       _testPoints = testPoints;
       if (_promos.isEmpty) {
@@ -220,6 +229,28 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     });
     _startPromoTimer();
     _startPromoAutoSlide();
+  }
+
+  Future<void> _joinDedication() async {
+    try {
+      await dioClient.post(ApiEndpoints.dedicationJoin);
+      if (!mounted) return;
+      showToast(context, 'You joined this month\'s Dedication Test!');
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      showToast(context, formatApiError(error), isError: true);
+    }
+  }
+
+  void _openDedicationTest() {
+    final banner = _dedication?['banner'];
+    final ids = banner is Map ? banner['today_test_ids'] : null;
+    if (ids is List && ids.isNotEmpty) {
+      context.push('/tests/${ids.first}/live');
+    } else {
+      context.go('/tests');
+    }
   }
 
   @override
@@ -237,13 +268,15 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     final myRank = _lb.indexWhere((x) => x['user_id'] == user?.id);
     final rankStr = myRank >= 0 ? '#${myRank + 1}' : '—';
 
-    // Published mock tests are immediately available. Final tests use their
-    // configured start/end window.
+    // Legacy undated tests remain immediately available. Dated Dedication
+    // Tests and final tests use their server-defined availability.
     Map? soonest;
     DateTime? soonestStart, soonestEnd;
     bool isAnytimeMock = false;
     for (final t in _upcoming) {
-      if (t['test_type'] == 'mock') {
+      if ((t['test_type'] == 'mock' || t['test_type'] == 'dedication') &&
+          (t['dedication_date'] == null ||
+              t['dedication_date'].toString().isEmpty)) {
         soonest = t;
         soonestStart = now;
         isAnytimeMock = true;
@@ -323,6 +356,23 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                       const SizedBox(height: 16),
                     ],
 
+                    // Monthly Dedication Test participation challenge.
+                    if (_dedication?['banner'] is Map) ...[
+                      _DedicationBanner(
+                        data: Map<String, dynamic>.from(
+                            _dedication!['banner'] as Map),
+                        onTap: () {
+                          final state = _dedication!['banner']['state'];
+                          if (state == 'registration_open') {
+                            _joinDedication();
+                          } else if (state == 'active') {
+                            _openDedicationTest();
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
                     // ── Live / Reminder banner ─────────────────────────────
                     if (showReminder || isLive) ...[
                       _TestReminderBanner(
@@ -331,11 +381,12 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                         isAnytimeMock: isAnytimeMock,
                         msToEnd: msToEnd,
                         msToStart: msToStart,
-                        onTap: () => context.push(!isPremium
-                            ? '/pricing'
-                            : isLive
-                                ? '/tests/${soonest?['_id']}/live'
-                                : '/tests'),
+                        onTap: () => context
+                            .push(!isPremium && soonest?['test_type'] == 'final'
+                                ? '/pricing'
+                                : isLive
+                                    ? '/tests/${soonest?['_id']}/live'
+                                    : '/tests'),
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -348,8 +399,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                       // Tests is a different stateful-shell branch. Use `go`
                       // so the bottom navigation switches to the Tests tab
                       // instead of stacking it over the current tab.
-                      onViewSchedule: () =>
-                          context.go(isPremium ? '/tests' : '/pricing'),
+                      onViewSchedule: () => context.go('/tests'),
                     ),
                     const SizedBox(height: 16),
 
@@ -390,7 +440,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                           color: Color(0xFFE6F4EA),
                           iconColor: Color(0xFF1E8E3E),
                           route: '/tests',
-                          isPremiumOnly: true,
+                          isPremiumOnly: false,
                         ),
                         _QuickItem(
                           icon: Icons.play_circle_rounded,
@@ -1518,6 +1568,161 @@ class _OffersEmptyCard extends StatelessWidget {
 // 4. Test Schedule Card
 // ─────────────────────────────────────────────────────────────────────────────
 
+class _DedicationBanner extends StatelessWidget {
+  final Map<String, dynamic> data;
+  final VoidCallback onTap;
+
+  const _DedicationBanner({required this.data, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = data['state']?.toString() ?? 'registration_closed';
+    final enabled = data['button_enabled'] == true;
+    final active = state == 'active';
+    final percentage = (data['dedication_percentage'] as num? ?? 0).toDouble();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF111E55), Color(0xFF4338CA), Color(0xFF7C3AED)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF4338CA).withAlpha(45),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(28),
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                child: const Icon(Icons.local_fire_department_rounded,
+                    color: Color(0xFFFBBF24), size: 25),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('MONTHLY CHALLENGE',
+                        style: GoogleFonts.inter(
+                            fontSize: 9,
+                            letterSpacing: 1.6,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFFFDE68A))),
+                    const SizedBox(height: 2),
+                    Text(data['title']?.toString() ?? 'Dedication Test',
+                        style: GoogleFonts.fraunces(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white)),
+                  ],
+                ),
+              ),
+              if (active)
+                Text('${percentage.toStringAsFixed(1)}%',
+                    style: GoogleFonts.fraunces(
+                        fontSize: 23,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white)),
+            ],
+          ),
+          const SizedBox(height: 13),
+          Text(data['message']?.toString() ?? '',
+              style: GoogleFonts.inter(
+                  fontSize: 13,
+                  height: 1.35,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white.withAlpha(225))),
+          if (active) ...[
+            const SizedBox(height: 13),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                minHeight: 7,
+                value: (percentage / 100).clamp(0.0, 1.0).toDouble(),
+                backgroundColor: Colors.white.withAlpha(35),
+                valueColor:
+                    const AlwaysStoppedAnimation<Color>(Color(0xFFFBBF24)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _DedicationMetric(
+                    label: 'STREAK', value: '${data['streak_days'] ?? 0} days'),
+                const SizedBox(width: 24),
+                _DedicationMetric(
+                    label: 'REMAINING',
+                    value: '${data['remaining_days'] ?? 0} days'),
+              ],
+            ),
+          ],
+          const SizedBox(height: 15),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: enabled ? onTap : null,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFBBF24),
+                disabledBackgroundColor: Colors.white.withAlpha(28),
+                foregroundColor: AppColors.navy,
+                disabledForegroundColor: Colors.white.withAlpha(180),
+                elevation: 0,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text(data['button_label']?.toString() ?? 'Join Now',
+                  style: GoogleFonts.inter(
+                      fontSize: 13, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DedicationMetric extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _DedicationMetric({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              style: GoogleFonts.inter(
+                  fontSize: 8,
+                  letterSpacing: 1.2,
+                  color: Colors.white.withAlpha(150))),
+          Text(value,
+              style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white)),
+        ],
+      );
+}
+
 class _TestScheduleCard extends StatelessWidget {
   final Map? soonest;
   final DateTime? soonestStart;
@@ -2512,7 +2717,7 @@ class _TestReminderBanner extends StatelessWidget {
               children: [
                 Text(
                   isAnytimeMock
-                      ? 'MOCK TEST AVAILABLE'
+                      ? 'DEDICATION TEST AVAILABLE'
                       : isLive
                           ? 'TEST IS LIVE'
                           : 'UPCOMING TEST',

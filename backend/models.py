@@ -158,7 +158,11 @@ class QuestionBulkAction(BaseModel):
 class TestCreate(BaseModel):
     title: str
     description: Optional[str] = ""
-    test_type: Literal["mock", "final"] = "mock"
+    # ``mock`` is retained only as a legacy API value. New clients use the
+    # clearer ``dedication`` name.
+    # The legacy default remains ``mock`` for older deployed clients; every
+    # current UI sends ``dedication`` explicitly.
+    test_type: Literal["mock", "dedication", "final"] = "mock"
     class_level: Literal["8", "9", "10"]
     subject: str = "maths"
     scheduled_date: Optional[str] = None  # legacy alias for start_date
@@ -166,6 +170,7 @@ class TestCreate(BaseModel):
     start_time: str = "20:00"  # HH:MM 24h
     end_date: Optional[str] = None
     end_time: Optional[str] = None
+    dedication_date: Optional[str] = None
     duration_minutes: int = 60
     negative_marking: bool = True
     question_ids: List[str] = []
@@ -183,7 +188,8 @@ class TestUpdate(BaseModel):
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     end_date: Optional[str] = None
-    test_type: Optional[Literal["mock", "final"]] = None
+    dedication_date: Optional[str] = None
+    test_type: Optional[Literal["mock", "dedication", "final"]] = None
     class_level: Optional[Literal["8", "9", "10"]] = None
     subject: Optional[str] = None
     duration_minutes: Optional[int] = None
@@ -203,6 +209,24 @@ class AnswerInput(BaseModel):
 
 class SubmitTestInput(BaseModel):
     answers: List[AnswerInput]
+
+
+# ---------- Dedication monthly participation ----------
+class DedicationPollCreate(BaseModel):
+    month_key: Optional[str] = None  # YYYY-MM; defaults to the server's IST month
+    title: str = "Monthly Dedication Challenge"
+    description: str = "Maintain your daily participation for one month."
+    class_levels: List[Literal["8", "9", "10"]] = Field(
+        default_factory=lambda: ["8", "9", "10"]
+    )
+    is_active: bool = True
+
+
+class DedicationPollUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    class_levels: Optional[List[Literal["8", "9", "10"]]] = None
+    is_active: Optional[bool] = None
 
 
 # ---------- Video ----------

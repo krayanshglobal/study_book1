@@ -232,7 +232,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                             ),
                             const _QuickAccessCard(
                               icon: Icons.assignment_outlined,
-                              title: 'Mock & Final Tests',
+                              title: 'Dedication & Final Tests',
                               subtitle: 'Schedule & test LBs',
                               route: '/admin/tests',
                               iconColor: AppColors.violet,

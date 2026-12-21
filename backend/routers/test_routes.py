@@ -4,7 +4,15 @@ from fastapi import APIRouter, HTTPException, Depends, Query
 from bson import ObjectId
 from typing import Optional
 from models import TestCreate, TestUpdate, SubmitTestInput, now_iso
-from auth import get_current_user, require_premium, require_role
+from auth import get_current_user, has_active_premium, require_premium, require_role
+from dedication_service import (
+    DEDICATION_TYPES,
+    evaluate_participation,
+    evaluate_user_participations,
+    is_dedication_test,
+    ist_now,
+    require_active_participation_for_test,
+)
 import logging
 
 logger = logging.getLogger(__name__)
@@ -17,6 +25,8 @@ def _ser(x):
         return x
     x = dict(x)
     x["_id"] = str(x["_id"])
+    if x.get("test_type") == "mock":
+        x["test_type"] = "dedication"
     return x
 
 
@@ -47,9 +57,14 @@ def _user_id_variants(val) -> list:
 
 def _parse_scheduled(test: dict) -> tuple:
     """Return (start_dt, end_dt) timezone-aware IST datetimes for a test."""
-    # Mock tests are controlled only by their published state. Once published,
-    # a student can start one at any time and receives the configured duration.
-    if test.get("test_type", "mock") == "mock":
+    if is_dedication_test(test):
+        dedication_date = test.get("dedication_date")
+        if dedication_date:
+            start_dt = datetime.fromisoformat(f"{dedication_date}T00:00:00+05:30")
+            end_dt = datetime.fromisoformat(f"{dedication_date}T23:59:59+05:30")
+            return start_dt, end_dt
+        # Backward compatibility for old anytime mock tests that pre-date the
+        # monthly challenge and therefore have no dedication date.
         return (
             datetime.min.replace(tzinfo=timezone.utc),
             datetime.max.replace(tzinfo=timezone.utc),
@@ -67,10 +82,19 @@ def _normalise_and_validate_schedule(doc: dict, *, allow_past: bool = False) -> 
     if int(doc.get("duration_minutes") or 0) <= 0:
         raise HTTPException(status_code=422, detail="Duration must be greater than zero")
 
-    if doc.get("test_type", "mock") == "mock":
-        # Mock availability is an explicit admin publish/unpublish decision,
-        # never a calendar window. Clear legacy scheduling values so every
-        # client receives an unambiguous contract.
+    if doc.get("test_type", "dedication") in DEDICATION_TYPES:
+        doc["test_type"] = "dedication"
+        dedication_date = doc.get("dedication_date")
+        if dedication_date:
+            try:
+                parsed_date = datetime.strptime(dedication_date, "%Y-%m-%d").date()
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="Invalid Dedication Test date") from exc
+            if not allow_past and parsed_date < ist_now().date():
+                raise HTTPException(
+                    status_code=422,
+                    detail="Dedication Test date cannot be in the past",
+                )
         doc["scheduled_date"] = None
         doc["start_date"] = None
         doc["start_time"] = None
@@ -106,6 +130,14 @@ def _normalise_and_validate_schedule(doc: dict, *, allow_past: bool = False) -> 
     return doc
 
 
+def _enforce_test_access(user: dict, test: dict) -> None:
+    """Dedication Tests are participation-gated; other tests retain Premium access."""
+    if user.get("role") in ("admin", "superadmin") or is_dedication_test(test):
+        return
+    if not has_active_premium(user):
+        raise HTTPException(status_code=402, detail="An active premium subscription is required")
+
+
 @router.get("")
 async def list_tests(
     class_level: Optional[str] = None,
@@ -115,7 +147,7 @@ async def list_tests(
     start_to: Optional[str] = None,
     limit: int = Query(50, le=200),
     skip: int = Query(0, ge=0),
-    user=Depends(require_premium),
+    user=Depends(get_current_user),
 ):
     from server import db
     q: dict = {}
@@ -143,8 +175,13 @@ async def list_tests(
     else:
         if class_level:
             q["class_level"] = class_level
-    if test_type and test_type in ("mock", "final"):
-        q["test_type"] = test_type
+    free_student = user.get("role") == "student" and not has_active_premium(user)
+    if free_student:
+        q["test_type"] = {"$in": list(DEDICATION_TYPES)}
+    if test_type in ("mock", "dedication"):
+        q["test_type"] = {"$in": list(DEDICATION_TYPES)}
+    elif test_type == "final" and not free_student:
+        q["test_type"] = "final"
     if premium == "premium":
         q["premium_only"] = True
     elif premium == "free":
@@ -177,7 +214,8 @@ async def list_tests(
                 })
                 if not prereq_attempt or (prereq_attempt.get("percent", 0) < t["unlock_score_required"]):
                     t["locked"] = True
-            if t.get("premium_only") and not user.get("subscription_active"):
+            if (t.get("premium_only") and not is_dedication_test(t)
+                    and not user.get("subscription_active")):
                 t["locked"] = True
                 t["premium_locked"] = True
     return {"items": items, "total": total}
@@ -186,12 +224,13 @@ async def list_tests(
 @router.get("/upcoming")
 async def upcoming(user=Depends(get_current_user)):
     from server import db
-    today = datetime.now(timezone.utc).date().isoformat()
+    today = ist_now().date().isoformat()
     q: dict = {
         "is_published": True,
         "$and": [{
             "$or": [
                 {"test_type": "mock"},
+                {"test_type": "dedication", "dedication_date": {"$gte": today}},
                 {"test_type": {"$exists": False}},
                 {"scheduled_date": {"$gte": today}},
             ]
@@ -217,7 +256,7 @@ async def upcoming(user=Depends(get_current_user)):
         if submitted_test_ids:
             q["$and"].append({
                 "$or": [
-                    {"test_type": {"$ne": "mock"}},
+                    {"test_type": {"$nin": list(DEDICATION_TYPES)}},
                     {"_id": {"$nin": submitted_test_ids}},
                 ]
             })
@@ -254,6 +293,7 @@ async def test_notifications(
         "scheduled_date": 1,
         "start_date": 1,
         "start_time": 1,
+        "dedication_date": 1,
         "test_type": 1,
         "premium_only": 1,
         "published_at": 1,
@@ -280,7 +320,7 @@ async def test_notifications(
 async def my_results(
     limit: int = Query(20, le=100),
     skip: int = Query(0, ge=0),
-    user=Depends(require_premium),
+    user=Depends(get_current_user),
 ):
     """All submitted test attempts for the current user, with test titles."""
     from server import db
@@ -311,7 +351,7 @@ async def my_results(
 
 
 @router.get("/{tid}")
-async def get_test(tid: str, user=Depends(require_premium)):
+async def get_test(tid: str, user=Depends(get_current_user)):
     from server import db
     oid = _safe_oid(tid, "test ID")
     t = await db.tests.find_one({"_id": oid})
@@ -321,13 +361,15 @@ async def get_test(tid: str, user=Depends(require_premium)):
         raise HTTPException(status_code=404, detail="Not found")
     if user["role"] == "student" and t.get("class_level") != user.get("class_level"):
         raise HTTPException(status_code=403, detail="Access denied to this test's class level")
-    if user["role"] == "student" and t.get("premium_only") and not user.get("subscription_active"):
+    _enforce_test_access(user, t)
+    if (user["role"] == "student" and t.get("premium_only")
+            and not is_dedication_test(t) and not user.get("subscription_active")):
         raise HTTPException(status_code=402, detail="Premium subscription required")
     return _ser(t)
 
 
 @router.post("/{tid}/start")
-async def start_test(tid: str, user=Depends(require_premium)):
+async def start_test(tid: str, user=Depends(get_current_user)):
     """Start / resume a test attempt. Returns questions (without correct answers) and remaining time."""
     from server import db
     oid = _safe_oid(tid, "test ID")
@@ -338,9 +380,19 @@ async def start_test(tid: str, user=Depends(require_premium)):
         raise HTTPException(status_code=403, detail="Test not published")
     if user["role"] == "student" and t.get("class_level") != user.get("class_level"):
         raise HTTPException(status_code=403, detail="Access denied to this test's class level")
+    _enforce_test_access(user, t)
+
+    if user.get("role") == "student":
+        try:
+            dedication_participation = await require_active_participation_for_test(db, user, t)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+    else:
+        dedication_participation = None
 
     # Premium + lock checks
-    if t.get("premium_only") and not user.get("subscription_active"):
+    if (t.get("premium_only") and not is_dedication_test(t)
+            and not user.get("subscription_active")):
         raise HTTPException(status_code=402, detail="Premium subscription required")
     if t.get("unlock_score_required") is not None and t.get("prerequisite_test_id"):
         prereq = await db.test_attempts.find_one({
@@ -382,6 +434,9 @@ async def start_test(tid: str, user=Depends(require_premium)):
         result = await db.test_attempts.insert_one(attempt_doc)
         attempt = await db.test_attempts.find_one({"_id": result.inserted_id})
 
+    if dedication_participation:
+        await evaluate_participation(db, dedication_participation, user)
+
     # Load questions (strip correct answers for students)
     qids = [ObjectId(q) for q in t.get("question_ids", [])]
     questions = []
@@ -402,7 +457,7 @@ async def start_test(tid: str, user=Depends(require_premium)):
 
 
 @router.post("/{tid}/submit")
-async def submit_test(tid: str, body: SubmitTestInput, user=Depends(require_premium)):
+async def submit_test(tid: str, body: SubmitTestInput, user=Depends(get_current_user)):
     from server import db
     oid = _safe_oid(tid, "test ID")
     t = await db.tests.find_one({"_id": oid})
@@ -410,7 +465,14 @@ async def submit_test(tid: str, body: SubmitTestInput, user=Depends(require_prem
         raise HTTPException(status_code=404, detail="Test not found")
     if user["role"] == "student" and t.get("class_level") != user.get("class_level"):
         raise HTTPException(status_code=403, detail="Access denied to this test's class level")
-    if user["role"] == "student" and t.get("premium_only") and not user.get("subscription_active"):
+    _enforce_test_access(user, t)
+    if user.get("role") == "student":
+        try:
+            await require_active_participation_for_test(db, user, t)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if (user["role"] == "student" and t.get("premium_only")
+            and not is_dedication_test(t) and not user.get("subscription_active")):
         raise HTTPException(status_code=402, detail="Premium subscription required")
     attempt = await db.test_attempts.find_one({
         "user_id": {"$in": _user_id_variants(user["_id"])},
@@ -491,6 +553,9 @@ async def submit_test(tid: str, body: SubmitTestInput, user=Depends(require_prem
         }},
     )
 
+    if user.get("role") == "student" and is_dedication_test(t):
+        await evaluate_user_participations(db, user)
+
 
 
     return {
@@ -505,7 +570,7 @@ async def submit_test(tid: str, body: SubmitTestInput, user=Depends(require_prem
 
 
 @router.get("/{tid}/result")
-async def my_result(tid: str, user=Depends(require_premium)):
+async def my_result(tid: str, user=Depends(get_current_user)):
     from server import db
     attempt = await db.test_attempts.find_one({
         "user_id": {"$in": _user_id_variants(user["_id"])},
@@ -518,7 +583,10 @@ async def my_result(tid: str, user=Depends(require_premium)):
     t = await db.tests.find_one({"_id": oid})
     if t and user["role"] == "student" and t.get("class_level") != user.get("class_level"):
         raise HTTPException(status_code=403, detail="Access denied to this test's class level")
-    if t and user["role"] == "student" and t.get("premium_only") and not user.get("subscription_active"):
+    if t:
+        _enforce_test_access(user, t)
+    if (t and user["role"] == "student" and t.get("premium_only")
+            and not is_dedication_test(t) and not user.get("subscription_active")):
         raise HTTPException(status_code=402, detail="Premium subscription required")
     qids = [ObjectId(q) for q in t.get("question_ids", [])] if t else []
     questions = []
@@ -534,6 +602,8 @@ async def my_result(tid: str, user=Depends(require_premium)):
 @router.post("")
 async def create_test(body: TestCreate, admin=Depends(require_role("admin", "superadmin"))):
     from server import db
+    if body.test_type == "dedication" and not body.dedication_date:
+        raise HTTPException(status_code=422, detail="Dedication Test date is required")
     doc = _normalise_and_validate_schedule(body.model_dump())
     raw_question_ids = doc.get("question_ids") or []
     q_oids = [ObjectId(qid) for qid in raw_question_ids if ObjectId.is_valid(qid)]
@@ -585,7 +655,7 @@ async def update_test(tid: str, body: TestUpdate, admin=Depends(require_role("ad
         first_published_at = now_iso()
     schedule_fields = {k: merged.get(k) for k in (
         "scheduled_date", "start_date", "start_time", "end_date", "end_time",
-        "duration_minutes", "test_type"
+        "duration_minutes", "test_type", "dedication_date"
     )}
     upd.update(schedule_fields)
     if first_published_at:

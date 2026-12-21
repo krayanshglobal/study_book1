@@ -94,7 +94,7 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
         .toList();
 
     return MainScaffold(
-      title: 'Practice & Final Tests',
+      title: 'Dedication & Final Tests',
       body: _loading
           ? const LoadingIndicator()
           : RefreshIndicator(
@@ -112,14 +112,14 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
                             letterSpacing: 2,
                             color: AppColors.blue)),
                     const SizedBox(height: 4),
-                    Text('Practice & final tests',
+                    Text('Dedication & final tests',
                         style: GoogleFonts.fraunces(
                             fontSize: 28,
                             fontWeight: FontWeight.w600,
                             color: AppColors.navy)),
                     const SizedBox(height: 4),
                     Text(
-                      'Practice with mock tests anytime, and attend final tests during their scheduled window.',
+                      'Build consistency with daily Dedication Tests, and attend final tests during their scheduled window.',
                       style: GoogleFonts.inter(
                           fontSize: 13, color: AppColors.slate500),
                     ),
@@ -214,7 +214,9 @@ class _TestCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  test.testType.toUpperCase(),
+                  test.testType == 'dedication'
+                      ? 'DEDICATION TEST'
+                      : 'FINAL TEST',
                   style: GoogleFonts.inter(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
@@ -299,15 +301,17 @@ class _TestCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                      test.testType == 'mock'
+                      test.testType == 'dedication'
                           ? Icons.all_inclusive
                           : Icons.calendar_today_outlined,
                       size: 14,
                       color: AppColors.blue),
                   const SizedBox(width: 6),
                   Text(
-                      test.testType == 'mock'
-                          ? 'Available anytime'
+                      test.testType == 'dedication'
+                          ? (test.dedicationDate.isEmpty
+                              ? 'Legacy test'
+                              : test.dedicationDate)
                           : test.scheduledDate,
                       style: GoogleFonts.inter(
                           fontSize: 12, color: AppColors.slate600)),
@@ -320,8 +324,8 @@ class _TestCard extends StatelessWidget {
                       size: 14, color: AppColors.blue),
                   const SizedBox(width: 6),
                   Text(
-                      test.testType == 'mock'
-                          ? '${test.durationMinutes} min per attempt'
+                      test.testType == 'dedication'
+                          ? '${test.durationMinutes} min'
                           : '${test.startTime}–${test.endDate.isNotEmpty ? test.endDate : test.scheduledDate} ${test.endTime} IST',
                       style: GoogleFonts.inter(
                           fontSize: 12, color: AppColors.slate600)),

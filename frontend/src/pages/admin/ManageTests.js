@@ -16,7 +16,8 @@ import { Plus, Trash2, Pencil, ClipboardCheck, ClipboardList, RefreshCw, ArrowLe
 import RichEditor from "@/components/RichEditor";
 
 const empty = {
-  title: "", description: "", test_type: "mock", class_level: "10", subject: "maths",
+  title: "", description: "", test_type: "dedication", class_level: "10", subject: "maths",
+  dedication_date: "",
   scheduled_date: "", start_date: "", start_time: "20:00", end_date: "", end_time: "21:00", duration_minutes: 60,
   negative_marking: true, question_ids: [], is_published: false,
   unlock_score_required: null, prerequisite_test_id: null, premium_only: false,
@@ -98,6 +99,44 @@ export default function ManageTests() {
   const [attemptEdit, setAttemptEdit] = useState({ score: 0, total_marks: 0, percent: 0, submitted: true });
 
   const [testLbStatus, setTestLbStatus] = useState({});
+  const [dedicationPolls, setDedicationPolls] = useState([]);
+  const [pollsLoading, setPollsLoading] = useState(false);
+  const [pollMonth, setPollMonth] = useState(new Date().toISOString().slice(0, 7));
+
+  const loadDedicationPolls = useCallback(async () => {
+    setPollsLoading(true);
+    try {
+      const response = await api.get("/api/admin/dedication/polls");
+      setDedicationPolls(response.data.items || []);
+    } catch (err) {
+      toast.error(formatApiError(err));
+    } finally {
+      setPollsLoading(false);
+    }
+  }, []);
+
+  const toggleCurrentPoll = async (poll) => {
+    try {
+      await api.put(`/api/admin/dedication/polls/${poll._id}`, { is_active: !poll.is_active });
+      toast.success(!poll.is_active ? "Monthly Dedication poll opened" : "Monthly Dedication poll closed");
+      loadDedicationPolls();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+
+  const evaluateDedication = async () => {
+    try {
+      const response = await api.post("/api/admin/dedication/evaluate");
+      toast.success(`Evaluated ${response.data.processed || 0} active participation cycle(s)`);
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+
+  const createDedicationPoll = async () => {
+    try {
+      await api.post("/api/admin/dedication/polls", { month_key: pollMonth });
+      toast.success(`Dedication poll created for ${pollMonth}`);
+      loadDedicationPolls();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
 
   const load = useCallback(async () => {
     const params = {};
@@ -141,6 +180,7 @@ export default function ManageTests() {
   };
   
   useEffect(() => { load(); }, [activeClass, load]);
+  useEffect(() => { loadDedicationPolls(); }, [loadDedicationPolls]);
 
   useEffect(() => {
     (async () => {
@@ -229,9 +269,10 @@ export default function ManageTests() {
     setForm({
       ...empty,
       ...t,
+      test_type: t.test_type === "mock" ? "dedication" : t.test_type,
       start_date: t.start_date || t.scheduled_date || "",
       end_date: t.end_date || (t.test_type === "final" ? t.scheduled_date : "") || "",
-      end_time: t.test_type === "mock" ? "" : (t.end_time || "21:00"),
+      end_time: t.test_type === "final" ? (t.end_time || "21:00") : "",
       question_ids: [...(t.question_ids || [])],
     });
     setEditing(t._id); setShowAddQ(false); setQForm({ ...emptyQ }); setDraftQuestions([]); setOpen(true);
@@ -249,7 +290,8 @@ export default function ManageTests() {
         if (!editing && start < new Date()) { toast.error("Start date and time cannot be in the past"); return; }
         if (new Date(`${payload.end_date}T${payload.end_time}:00+05:30`) <= start) { toast.error("End date and time must be after the start"); return; }
       } else {
-        // Mock availability is controlled only by publish/unpublish.
+        if (!payload.dedication_date) { toast.error("Dedication Tests require a test date"); return; }
+        payload.test_type = "dedication";
         delete payload.scheduled_date;
         delete payload.start_date;
         delete payload.start_time;
@@ -332,9 +374,9 @@ export default function ManageTests() {
 
   const classesList = [
     { id: "all", label: "All Classes", desc: "View and manage tests across all grade levels", tone: "bg-purple-50 text-[#7C3AED] border-purple-200" },
-    { id: "8", label: "Class 8", desc: "Grade 8 Sunday Mock & Final Exams", tone: "bg-blue-50 text-[#2563EB] border-blue-200" },
-    { id: "9", label: "Class 9", desc: "Grade 9 Sunday Mock & Final Exams", tone: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-    { id: "10", label: "Class 10", desc: "Grade 10 Sunday Mock & Final Exams", tone: "bg-amber-50 text-amber-700 border-amber-200" },
+    { id: "8", label: "Class 8", desc: "Grade 8 Dedication & Final Tests", tone: "bg-blue-50 text-[#2563EB] border-blue-200" },
+    { id: "9", label: "Class 9", desc: "Grade 9 Dedication & Final Tests", tone: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+    { id: "10", label: "Class 10", desc: "Grade 10 Dedication & Final Tests", tone: "bg-amber-50 text-amber-700 border-amber-200" },
   ];
 
   return (
@@ -415,7 +457,7 @@ export default function ManageTests() {
                     <div><Label>Type</Label>
                       <Select value={form.test_type} onValueChange={(v) => setF("test_type", v)}>
                         <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-                        <SelectContent><SelectItem value="mock">Mock</SelectItem><SelectItem value="final">Final</SelectItem></SelectContent>
+                        <SelectContent><SelectItem value="dedication">Dedication Test</SelectItem><SelectItem value="final">Final</SelectItem></SelectContent>
                       </Select>
                     </div>
                   </div>
@@ -428,8 +470,11 @@ export default function ManageTests() {
                       <div><Label>End date</Label><Input type="date" min={form.start_date || today} value={form.end_date || ""} onChange={(e) => setF("end_date", e.target.value)} className="mt-1" /></div>
                       <div><Label>End time (IST)</Label><Input type="time" value={form.end_time || ""} onChange={(e) => setF("end_time", e.target.value)} className="mt-1" /></div>
                     </>}
+                    {form.test_type === "dedication" && (
+                      <div><Label>Dedication test date</Label><Input type="date" min={editing ? undefined : today} value={form.dedication_date || ""} onChange={(e) => setF("dedication_date", e.target.value)} className="mt-1" /></div>
+                    )}
                   </div>
-                  {form.test_type === "mock" && <p className="text-xs text-[#64748B]">Mock tests use the duration only. Once published, students can attend at any time until you unpublish or delete the test.</p>}
+                  {form.test_type === "dedication" && <p className="text-xs text-[#64748B]">This daily test counts toward the monthly Dedication poll. Students must answer at least 50% of its available questions.</p>}
                   <div className="grid grid-cols-3 gap-3">
                     <div><Label>Duration (min)</Label><Input type="number" value={form.duration_minutes} onChange={(e) => setF("duration_minutes", parseInt(e.target.value))} className="mt-1" /></div>
                     <div className="flex items-end gap-2"><Switch checked={form.negative_marking} onCheckedChange={(v) => setF("negative_marking", v)} id="neg" /><Label htmlFor="neg">Negative marking</Label></div>
@@ -444,7 +489,7 @@ export default function ManageTests() {
                           <SelectTrigger className="mt-1"><SelectValue placeholder="None" /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="none">None</SelectItem>
-                            {tests.filter((t) => t.test_type === "mock" && t._id && t._id !== editing && t._id !== "").map((t) => (
+                            {tests.filter((t) => ["mock", "dedication"].includes(t.test_type) && t._id && t._id !== editing && t._id !== "").map((t) => (
                               <SelectItem key={t._id} value={t._id}>{t.title}</SelectItem>
                             ))}
                           </SelectContent>
@@ -745,6 +790,38 @@ export default function ManageTests() {
         </Dialog>
       </div>
 
+      <Card className="mt-6 rounded-2xl border-purple-200 bg-gradient-to-r from-amber-50 via-purple-50 to-blue-50 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7C3AED]">Monthly participation poll</div>
+            <h2 className="mt-1 font-serif text-2xl font-semibold text-[#0F1B4C]">Dedication Test</h2>
+            <p className="mt-1 text-sm text-[#64748B]">Registration runs from the 1st to the 10th. Daily eligibility is evaluated automatically by the backend.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Input type="month" value={pollMonth} onChange={(event) => setPollMonth(event.target.value)} className="w-40 bg-white" />
+            <Button variant="outline" className="rounded-full" onClick={createDedicationPoll}>Create month</Button>
+            <Button variant="outline" className="rounded-full" onClick={evaluateDedication}>Evaluate now</Button>
+            {dedicationPolls[0] && (
+              <Button className="rounded-full bg-[#7C3AED] hover:bg-[#6D28D9]" onClick={() => toggleCurrentPoll(dedicationPolls[0])}>
+                {dedicationPolls[0].is_active ? "Close current poll" : "Open current poll"}
+              </Button>
+            )}
+          </div>
+        </div>
+        <div className="mt-3 text-xs text-[#64748B]">
+          {pollsLoading ? "Loading monthly poll…" : dedicationPolls[0] ? `${dedicationPolls[0].month_key} · ${dedicationPolls[0].is_active ? "Active" : "Closed"} · registration ${dedicationPolls[0].registration_start_date} to ${dedicationPolls[0].registration_end_date}` : "No monthly poll found."}
+        </div>
+        {dedicationPolls.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {dedicationPolls.slice(0, 6).map((poll) => (
+              <button key={poll._id} type="button" onClick={() => toggleCurrentPoll(poll)} className="rounded-full border border-purple-200 bg-white px-3 py-1 text-xs text-[#0F1B4C] hover:border-[#7C3AED]">
+                {poll.month_key}: {poll.is_active ? "Active" : "Closed"}
+              </button>
+            ))}
+          </div>
+        )}
+      </Card>
+
       <div className="mt-6 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
         <Select value={premiumFilter} onValueChange={setPremiumFilter}><SelectTrigger className="w-40 bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All access</SelectItem><SelectItem value="free">Free</SelectItem><SelectItem value="premium">Premium</SelectItem></SelectContent></Select>
         <Button size="sm" variant="outline" onClick={() => setSelectedTests(tests.map((t) => t._id))}>Select All</Button>
@@ -760,12 +837,12 @@ export default function ManageTests() {
             <div className="flex items-start justify-between">
               <div>
                 <div className="flex items-center gap-2">
-                  <Badge className={t.test_type === "final" ? "bg-[#7C3AED]" : "bg-slate-200 text-[#0F1B4C]"}>{t.test_type.toUpperCase()}</Badge>
+                  <Badge className={t.test_type === "final" ? "bg-[#7C3AED]" : "bg-slate-200 text-[#0F1B4C]"}>{t.test_type === "final" ? "FINAL" : "DEDICATION"}</Badge>
                   {t.is_published ? <Badge className="bg-green-600">PUBLISHED</Badge> : <Badge variant="outline">DRAFT</Badge>}
                   <Badge className={t.premium_only ? "bg-amber-500" : "bg-emerald-600"}>{t.premium_only ? "PREMIUM" : "FREE"}</Badge>
                 </div>
                 <div className="mt-3 font-serif text-xl text-[#0F1B4C] font-semibold">{t.title}</div>
-                <div className="text-xs text-[#64748B] mt-1">Class {t.class_level} {t.test_type === "mock" ? `· available anytime · ${t.duration_minutes} min · until unpublished` : `· ${t.start_date || t.scheduled_date} ${t.start_time} IST · ends ${t.end_date || t.scheduled_date} ${t.end_time} IST`} · {t.question_ids?.length || 0} qns</div>
+                <div className="text-xs text-[#64748B] mt-1">Class {t.class_level} {t.test_type === "final" ? `· ${t.start_date || t.scheduled_date} ${t.start_time} IST · ends ${t.end_date || t.scheduled_date} ${t.end_time} IST` : `· ${t.dedication_date || "legacy anytime"} · ${t.duration_minutes} min`} · {t.question_ids?.length || 0} qns</div>
               </div>
               <div className="flex flex-col items-end gap-2">
                 <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); openEdit(t); }} data-testid={`test-edit-${t._id}`}><Pencil size={16} /></Button>

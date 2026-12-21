@@ -211,7 +211,7 @@ export default function Explorer() {
         <div>
           <div className="text-xs tracking-[0.24em] uppercase text-[#7C3AED] font-semibold">Premium Learning Dashboard</div>
           <h1 className="mt-2 font-serif text-4xl text-[#0F1B4C] font-semibold">Study Explorer</h1>
-          <p className="text-slate-500 mt-1 text-sm">Explore notes, flashcards, watch video lessons, attempt mock tests, and resolve doubts in one place.</p>
+          <p className="text-slate-500 mt-1 text-sm">Explore notes, flashcards, watch video lessons, attempt Dedication Tests, and resolve doubts in one place.</p>
         </div>
 
         {/* Filter controls */}
@@ -427,7 +427,7 @@ export default function Explorer() {
                 ))}
               </div>
               {tests.length === 0 && (
-                <div className="text-center text-slate-500 py-12 bg-slate-50 rounded-2xl border border-dashed border-slate-200">No mock tests published for this subject.</div>
+                <div className="text-center text-slate-500 py-12 bg-slate-50 rounded-2xl border border-dashed border-slate-200">No Dedication Tests published for this subject.</div>
               )}
             </TabsContent>
 

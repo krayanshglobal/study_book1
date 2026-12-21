@@ -77,8 +77,7 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
     super.dispose();
   }
 
-  String get _classLevel =>
-      ref.read(authProvider).user?.classLevel ?? '10';
+  String get _classLevel => ref.read(authProvider).user?.classLevel ?? '10';
 
   bool get _isAdmin {
     final role = ref.read(authProvider).user?.role ?? '';
@@ -125,17 +124,25 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
     try {
       final results = await Future.wait([
         dioClient.get(ApiEndpoints.notes, queryParameters: {'class_level': cl}),
-        dioClient.get(ApiEndpoints.videos, queryParameters: {'class_level': cl}),
+        dioClient
+            .get(ApiEndpoints.videos, queryParameters: {'class_level': cl}),
         dioClient.get(ApiEndpoints.tests, queryParameters: {'class_level': cl}),
-        dioClient.get(ApiEndpoints.discussions, queryParameters: {'class_level': cl}),
-        dioClient.get(ApiEndpoints.flashcards, queryParameters: {'class_level': cl}),
+        dioClient.get(ApiEndpoints.discussions,
+            queryParameters: {'class_level': cl}),
+        dioClient
+            .get(ApiEndpoints.flashcards, queryParameters: {'class_level': cl}),
       ]);
 
-      debugPrint('GET ${ApiEndpoints.notes} Status: ${results[0].statusCode}, Records: ${(results[0].data['items'] as List?)?.length}');
-      debugPrint('GET ${ApiEndpoints.videos} Status: ${results[1].statusCode}, Records: ${(results[1].data['items'] as List?)?.length}');
-      debugPrint('GET ${ApiEndpoints.tests} Status: ${results[2].statusCode}, Records: ${(results[2].data['items'] as List?)?.length}');
-      debugPrint('GET ${ApiEndpoints.discussions} Status: ${results[3].statusCode}, Records: ${(results[3].data['items'] as List?)?.length}');
-      debugPrint('GET ${ApiEndpoints.flashcards} Status: ${results[4].statusCode}, Records: ${(results[4].data['items'] as List?)?.length}');
+      debugPrint(
+          'GET ${ApiEndpoints.notes} Status: ${results[0].statusCode}, Records: ${(results[0].data['items'] as List?)?.length}');
+      debugPrint(
+          'GET ${ApiEndpoints.videos} Status: ${results[1].statusCode}, Records: ${(results[1].data['items'] as List?)?.length}');
+      debugPrint(
+          'GET ${ApiEndpoints.tests} Status: ${results[2].statusCode}, Records: ${(results[2].data['items'] as List?)?.length}');
+      debugPrint(
+          'GET ${ApiEndpoints.discussions} Status: ${results[3].statusCode}, Records: ${(results[3].data['items'] as List?)?.length}');
+      debugPrint(
+          'GET ${ApiEndpoints.flashcards} Status: ${results[4].statusCode}, Records: ${(results[4].data['items'] as List?)?.length}');
       debugPrint('==================================================');
 
       final fetchedNotes = List<Map>.from(results[0].data['items'] ?? []);
@@ -171,7 +178,9 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
     final sub = _subject.toLowerCase();
     final top = _selectedTopic?.trim().toLowerCase();
     final search = _searchQuery.trim().toLowerCase();
-    final dateStr = _selectedDate != null ? DateFormat('yyyy-MM-dd').format(_selectedDate!) : null;
+    final dateStr = _selectedDate != null
+        ? DateFormat('yyyy-MM-dd').format(_selectedDate!)
+        : null;
 
     bool matchTopic(dynamic item) {
       if (top == null || top.isEmpty || top == 'all topics') return true;
@@ -181,7 +190,10 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
 
     bool matchDate(dynamic item) {
       if (dateStr == null) return true;
-      final rawDate = item['scheduled_date'] ?? item['created_at'] ?? item['published_at'] ?? item['date'];
+      final rawDate = item['scheduled_date'] ??
+          item['created_at'] ??
+          item['published_at'] ??
+          item['date'];
       if (rawDate == null) return false;
       return rawDate.toString().startsWith(dateStr);
     }
@@ -201,7 +213,15 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
         return (nSub.isEmpty || nSub == sub) &&
             matchTopic(n) &&
             matchDate(n) &&
-            matchSearch(n, ['title', 'content', 'topic', 'subject', 'chapter', 'description', 'question_text']);
+            matchSearch(n, [
+              'title',
+              'content',
+              'topic',
+              'subject',
+              'chapter',
+              'description',
+              'question_text'
+            ]);
       }).toList();
 
       _filteredVideos = _rawVideos.where((v) {
@@ -259,11 +279,19 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
   void _openVideo(Map v) async {
     final bool isLocked = (v['premium_only'] == true) && !_isPremium;
     if (isLocked) {
-      showToast(context, 'Premium subscription required to unlock this video', isError: true);
+      showToast(context, 'Premium subscription required to unlock this video',
+          isError: true);
       return;
     }
 
-    String rawUrl = (v['url'] ?? v['video_url'] ?? v['videoUrl'] ?? v['youtube_url'] ?? v['videoLink'] ?? '').toString().trim();
+    String rawUrl = (v['url'] ??
+            v['video_url'] ??
+            v['videoUrl'] ??
+            v['youtube_url'] ??
+            v['videoLink'] ??
+            '')
+        .toString()
+        .trim();
 
     debugPrint('==================================================');
     debugPrint('=== VIDEO LAUNCH DEBUG LOG ===');
@@ -284,30 +312,40 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
     final uri = Uri.tryParse(rawUrl);
     debugPrint('PARSED URI: $uri');
 
-    if (uri == null || !uri.hasScheme || !(uri.scheme == 'http' || uri.scheme == 'https')) {
+    if (uri == null ||
+        !uri.hasScheme ||
+        !(uri.scheme == 'http' || uri.scheme == 'https')) {
       debugPrint('ERROR: Invalid URI or scheme: ${uri?.scheme}');
       showToast(context, 'Video link is invalid.', isError: true);
       return;
     }
 
     try {
-      bool launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      bool launched =
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!launched) {
-        debugPrint('LaunchMode.externalApplication returned false, trying LaunchMode.platformDefault...');
+        debugPrint(
+            'LaunchMode.externalApplication returned false, trying LaunchMode.platformDefault...');
         launched = await launchUrl(uri, mode: LaunchMode.platformDefault);
       }
       if (!launched) {
-        if (mounted) showToast(context, 'Unable to open this video. Please try again.', isError: true);
+        if (mounted)
+          showToast(context, 'Unable to open this video. Please try again.',
+              isError: true);
       }
     } catch (e) {
       debugPrint('Video Launch Exception: $e');
       try {
-        final fallbackLaunched = await launchUrl(uri, mode: LaunchMode.platformDefault);
+        final fallbackLaunched =
+            await launchUrl(uri, mode: LaunchMode.platformDefault);
         if (!fallbackLaunched && mounted) {
-          showToast(context, 'Unable to open this video. Please try again.', isError: true);
+          showToast(context, 'Unable to open this video. Please try again.',
+              isError: true);
         }
       } catch (_) {
-        if (mounted) showToast(context, 'Unable to open this video. Please try again.', isError: true);
+        if (mounted)
+          showToast(context, 'Unable to open this video. Please try again.',
+              isError: true);
       }
     }
   }
@@ -326,7 +364,9 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
     if (_searchQuery.trim().isNotEmpty) {
       return "No results found for '${_searchController.text.trim()}'.";
     }
-    if (_selectedTopic != null && _selectedTopic!.isNotEmpty && _selectedTopic != 'All Topics') {
+    if (_selectedTopic != null &&
+        _selectedTopic!.isNotEmpty &&
+        _selectedTopic != 'All Topics') {
       return "No $contentType found for $_selectedTopic.";
     }
     if (_selectedDate != null) {
@@ -340,8 +380,8 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
         return 'No flashcards created for this topic yet.';
       case 'video lessons':
         return 'No video lessons available for this topic.';
-      case 'mock tests':
-        return 'No mock tests published for this subject.';
+      case 'dedication tests':
+        return 'No Dedication Tests published for this subject.';
       case 'doubts':
         return 'No doubts posted yet. Be the first to ask!';
       default:
@@ -359,7 +399,8 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
       });
       _showThreadDialog();
     } catch (_) {
-      if (mounted) showToast(context, 'Failed to load thread replies.', isError: true);
+      if (mounted)
+        showToast(context, 'Failed to load thread replies.', isError: true);
     }
   }
 
@@ -388,7 +429,8 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
     try {
       await dioClient.delete(ApiEndpoints.discussionDetail(tid));
       if (!mounted) return;
-      if (_activeThread?['_id']?.toString() == tid) setState(() => _activeThread = null);
+      if (_activeThread?['_id']?.toString() == tid)
+        setState(() => _activeThread = null);
       showToast(context, 'Thread deleted.');
       _fetchData();
     } catch (e) {
@@ -400,11 +442,13 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
     final ok = await _confirm('Delete this reply?');
     if (!ok || _activeThread == null) return;
     try {
-      await dioClient.delete(
-          ApiEndpoints.deleteDiscussionReply(_activeThread!['_id'].toString(), rid));
+      await dioClient.delete(ApiEndpoints.deleteDiscussionReply(
+          _activeThread!['_id'].toString(), rid));
       if (!mounted) return;
       setState(() {
-        _threadReplies = _threadReplies.where((r) => r['reply_id']?.toString() != rid).toList();
+        _threadReplies = _threadReplies
+            .where((r) => r['reply_id']?.toString() != rid)
+            .toList();
       });
       showToast(context, 'Reply deleted.');
     } catch (e) {
@@ -429,13 +473,17 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
     return await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: Text('Confirm', style: GoogleFonts.fraunces(color: AppColors.navy)),
+            title: Text('Confirm',
+                style: GoogleFonts.fraunces(color: AppColors.navy)),
             content: Text(msg, style: GoogleFonts.inter()),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel')),
               TextButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Delete', style: TextStyle(color: Colors.red)),
+                child:
+                    const Text('Delete', style: TextStyle(color: Colors.red)),
               ),
             ],
           ),
@@ -450,20 +498,29 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text('Ask a Doubt', style: GoogleFonts.fraunces(fontSize: 20, color: AppColors.navy)),
+        title: Text('Ask a Doubt',
+            style: GoogleFonts.fraunces(fontSize: 20, color: AppColors.navy)),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Doubt Title', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.slate500)),
+              Text('Doubt Title',
+                  style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.slate500)),
               const SizedBox(height: 6),
               TextField(
                 controller: titleCtrl,
                 decoration: _inputDec('Briefly state your question…'),
               ),
               const SizedBox(height: 12),
-              Text('Detailed Description', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.slate500)),
+              Text('Detailed Description',
+                  style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.slate500)),
               const SizedBox(height: 6),
               TextField(
                 controller: bodyCtrl,
@@ -474,14 +531,17 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.navy,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(99)),
             ),
             onPressed: () async {
-              if (titleCtrl.text.trim().isEmpty || bodyCtrl.text.trim().isEmpty) {
+              if (titleCtrl.text.trim().isEmpty ||
+                  bodyCtrl.text.trim().isEmpty) {
                 showToast(ctx, 'Please fill in all fields.', isError: true);
                 return;
               }
@@ -497,10 +557,12 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                 if (mounted) showToast(context, 'Doubt posted successfully!');
                 _fetchData();
               } catch (e) {
-                if (ctx.mounted) showToast(ctx, formatApiError(e), isError: true);
+                if (ctx.mounted)
+                  showToast(ctx, formatApiError(e), isError: true);
               }
             },
-            child: Text('Post Doubt', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+            child: Text('Post Doubt',
+                style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -514,31 +576,48 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text('Create New Flashcard', style: GoogleFonts.fraunces(fontSize: 18, color: AppColors.navy)),
+        title: Text('Create New Flashcard',
+            style: GoogleFonts.fraunces(fontSize: 18, color: AppColors.navy)),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Question / Term (Front)', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.slate500)),
+              Text('Question / Term (Front)',
+                  style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.slate500)),
               const SizedBox(height: 6),
-              TextField(controller: frontCtrl, decoration: _inputDec('e.g. What is sin(45)?')),
+              TextField(
+                  controller: frontCtrl,
+                  decoration: _inputDec('e.g. What is sin(45)?')),
               const SizedBox(height: 12),
-              Text('Definition / Answer (Back)', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.slate500)),
+              Text('Definition / Answer (Back)',
+                  style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.slate500)),
               const SizedBox(height: 6),
-              TextField(controller: backCtrl, maxLines: 3, decoration: _inputDec('e.g. 1/√2')),
+              TextField(
+                  controller: backCtrl,
+                  maxLines: 3,
+                  decoration: _inputDec('e.g. 1/√2')),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.navy,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(99)),
             ),
             onPressed: () async {
-              if (frontCtrl.text.trim().isEmpty || backCtrl.text.trim().isEmpty) {
+              if (frontCtrl.text.trim().isEmpty ||
+                  backCtrl.text.trim().isEmpty) {
                 showToast(ctx, 'Please fill in front and back.', isError: true);
                 return;
               }
@@ -551,13 +630,16 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                   'back': backCtrl.text.trim(),
                 });
                 if (ctx.mounted) Navigator.pop(ctx);
-                if (mounted) showToast(context, 'Flashcard added successfully!');
+                if (mounted)
+                  showToast(context, 'Flashcard added successfully!');
                 _fetchData();
               } catch (e) {
-                if (ctx.mounted) showToast(ctx, formatApiError(e), isError: true);
+                if (ctx.mounted)
+                  showToast(ctx, formatApiError(e), isError: true);
               }
             },
-            child: Text('Save Flashcard', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+            child: Text('Save Flashcard',
+                style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -577,11 +659,15 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(note['title'] ?? '',
-                  style: GoogleFonts.fraunces(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.navy)),
+                  style: GoogleFonts.fraunces(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy)),
               const SizedBox(height: 6),
               Text(
                 '${note['subject'] ?? ''} · Class ${note['class_level'] ?? ''} · ${note['topic'] ?? ''}',
-                style: GoogleFonts.inter(fontSize: 12, color: AppColors.slate500),
+                style:
+                    GoogleFonts.inter(fontSize: 12, color: AppColors.slate500),
               ),
               const Divider(height: 24),
               if (isPremiumNote && !_isPremium)
@@ -592,7 +678,8 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
               else
                 Text(
                   _stripHtml(note['content'] ?? ''),
-                  style: GoogleFonts.inter(fontSize: 14, color: AppColors.slate700, height: 1.6),
+                  style: GoogleFonts.inter(
+                      fontSize: 14, color: AppColors.slate700, height: 1.6),
                 ),
               const SizedBox(height: 12),
               Align(
@@ -616,7 +703,8 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocalState) => Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Column(
@@ -624,27 +712,40 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(_activeThread!['title'] ?? '',
-                    style: GoogleFonts.fraunces(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.navy)),
+                    style: GoogleFonts.fraunces(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navy)),
                 Text(
                   'Posted by ${_activeThread!['user_name'] ?? ''} (${_activeThread!['user_role'] ?? ''})',
-                  style: GoogleFonts.inter(fontSize: 11, color: AppColors.slate400),
+                  style: GoogleFonts.inter(
+                      fontSize: 11, color: AppColors.slate400),
                 ),
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: AppColors.slate50, borderRadius: BorderRadius.circular(10)),
+                  decoration: BoxDecoration(
+                      color: AppColors.slate50,
+                      borderRadius: BorderRadius.circular(10)),
                   child: Text(_activeThread!['body'] ?? '',
-                      style: GoogleFonts.inter(fontSize: 13, color: AppColors.slate700)),
+                      style: GoogleFonts.inter(
+                          fontSize: 13, color: AppColors.slate700)),
                 ),
                 const SizedBox(height: 10),
                 Text('ANSWERS & DISCUSSION',
-                    style: GoogleFonts.inter(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 1.5, color: AppColors.slate400)),
+                    style: GoogleFonts.inter(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.5,
+                        color: AppColors.slate400)),
                 const SizedBox(height: 8),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 200),
                   child: _threadReplies.isEmpty
-                      ? Center(child: Text('No replies yet. Help solve this doubt!',
-                          style: GoogleFonts.inter(fontSize: 12, color: AppColors.slate400)))
+                      ? Center(
+                          child: Text('No replies yet. Help solve this doubt!',
+                              style: GoogleFonts.inter(
+                                  fontSize: 12, color: AppColors.slate400)))
                       : ListView.builder(
                           itemCount: _threadReplies.length,
                           itemBuilder: (_, i) {
@@ -663,15 +764,21 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                                 children: [
                                   Expanded(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Text(
                                           '${r['user_name'] ?? ''} (${r['role'] ?? ''})',
-                                          style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.navy),
+                                          style: GoogleFonts.inter(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.navy),
                                         ),
                                         const SizedBox(height: 2),
                                         Text(r['body'] ?? '',
-                                            style: GoogleFonts.inter(fontSize: 12, color: AppColors.slate700)),
+                                            style: GoogleFonts.inter(
+                                                fontSize: 12,
+                                                color: AppColors.slate700)),
                                       ],
                                     ),
                                   ),
@@ -679,9 +786,11 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                                     GestureDetector(
                                       onTap: () async {
                                         Navigator.pop(ctx);
-                                        await _deleteReply(r['reply_id']?.toString() ?? '');
+                                        await _deleteReply(
+                                            r['reply_id']?.toString() ?? '');
                                       },
-                                      child: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
+                                      child: const Icon(Icons.delete_outline,
+                                          size: 16, color: Colors.red),
                                     ),
                                 ],
                               ),
@@ -706,9 +815,13 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                         setLocalState(() {});
                       },
                       child: Container(
-                        width: 40, height: 40,
-                        decoration: BoxDecoration(color: AppColors.navy, borderRadius: BorderRadius.circular(99)),
-                        child: const Icon(Icons.send, size: 18, color: Colors.white),
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                            color: AppColors.navy,
+                            borderRadius: BorderRadius.circular(99)),
+                        child: const Icon(Icons.send,
+                            size: 18, color: Colors.white),
                       ),
                     ),
                   ],
@@ -716,7 +829,9 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                 const SizedBox(height: 6),
                 Align(
                   alignment: Alignment.centerRight,
-                  child: TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+                  child: TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Close')),
                 ),
               ],
             ),
@@ -729,7 +844,8 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
   InputDecoration _inputDec(String hint) => InputDecoration(
         hintText: hint,
         hintStyle: GoogleFonts.inter(fontSize: 13, color: AppColors.slate400),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
           borderSide: const BorderSide(color: AppColors.slate200),
@@ -740,8 +856,12 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
         ),
       );
 
-  String _stripHtml(String html) =>
-      html.replaceAll(RegExp(r'<[^>]*>'), '').replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>').trim();
+  String _stripHtml(String html) => html
+      .replaceAll(RegExp(r'<[^>]*>'), '')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .trim();
 
   @override
   Widget build(BuildContext context) {
@@ -764,12 +884,15 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                         onTap: _pickDate,
                         borderRadius: BorderRadius.circular(99),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 9),
                           decoration: BoxDecoration(
                             color: AppColors.white,
                             borderRadius: BorderRadius.circular(99),
                             border: Border.all(
-                              color: _selectedDate != null ? AppColors.blue : AppColors.slate200,
+                              color: _selectedDate != null
+                                  ? AppColors.blue
+                                  : AppColors.slate200,
                               width: _selectedDate != null ? 1.5 : 1.0,
                             ),
                           ),
@@ -777,17 +900,24 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                             children: [
                               Icon(Icons.calendar_today,
                                   size: 14,
-                                  color: _selectedDate != null ? AppColors.blue : AppColors.slate400),
+                                  color: _selectedDate != null
+                                      ? AppColors.blue
+                                      : AppColors.slate400),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
                                   _selectedDate != null
-                                      ? DateFormat('dd MMM yyyy').format(_selectedDate!)
+                                      ? DateFormat('dd MMM yyyy')
+                                          .format(_selectedDate!)
                                       : 'Select Date',
                                   style: GoogleFonts.inter(
                                     fontSize: 12,
-                                    color: _selectedDate != null ? AppColors.navy : AppColors.slate500,
-                                    fontWeight: _selectedDate != null ? FontWeight.w600 : FontWeight.normal,
+                                    color: _selectedDate != null
+                                        ? AppColors.navy
+                                        : AppColors.slate500,
+                                    fontWeight: _selectedDate != null
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
                                   ),
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -798,7 +928,8 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                                     setState(() => _selectedDate = null);
                                     _applyFilters();
                                   },
-                                  child: const Icon(Icons.close, size: 14, color: AppColors.slate500),
+                                  child: const Icon(Icons.close,
+                                      size: 14, color: AppColors.slate500),
                                 ),
                             ],
                           ),
@@ -813,31 +944,37 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                         initialValue: _selectedTopic,
                         isExpanded: true,
                         decoration: InputDecoration(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(99),
-                            borderSide: const BorderSide(color: AppColors.slate200),
+                            borderSide:
+                                const BorderSide(color: AppColors.slate200),
                           ),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(99),
-                            borderSide: const BorderSide(color: AppColors.slate200),
+                            borderSide:
+                                const BorderSide(color: AppColors.slate200),
                           ),
                           isDense: true,
                         ),
                         hint: Text('All Topics',
-                            style: GoogleFonts.inter(fontSize: 12, color: AppColors.slate500)),
+                            style: GoogleFonts.inter(
+                                fontSize: 12, color: AppColors.slate500)),
                         items: [
                           DropdownMenuItem<String>(
                             value: null,
                             child: Text('All Topics',
-                                style: GoogleFonts.inter(fontSize: 12, color: AppColors.navy)),
+                                style: GoogleFonts.inter(
+                                    fontSize: 12, color: AppColors.navy)),
                           ),
                           ..._topics.map((t) {
                             final topicName = t['topic'] as String;
                             return DropdownMenuItem<String>(
                               value: topicName,
                               child: Text(topicName,
-                                  style: GoogleFonts.inter(fontSize: 12, color: AppColors.navy),
+                                  style: GoogleFonts.inter(
+                                      fontSize: 12, color: AppColors.navy),
                                   overflow: TextOverflow.ellipsis),
                             );
                           }),
@@ -859,12 +996,16 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                         style: GoogleFonts.inter(fontSize: 13),
                         decoration: InputDecoration(
                           hintText: 'Search topic, title or keyword…',
-                          hintStyle: GoogleFonts.inter(fontSize: 12, color: AppColors.slate400),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          prefixIcon: const Icon(Icons.search, size: 18, color: AppColors.navy),
+                          hintStyle: GoogleFonts.inter(
+                              fontSize: 12, color: AppColors.slate400),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
+                          prefixIcon: const Icon(Icons.search,
+                              size: 18, color: AppColors.navy),
                           suffixIcon: _searchController.text.isNotEmpty
                               ? IconButton(
-                                  icon: const Icon(Icons.clear, size: 16, color: AppColors.slate400),
+                                  icon: const Icon(Icons.clear,
+                                      size: 16, color: AppColors.slate400),
                                   onPressed: () {
                                     _searchController.clear();
                                     setState(() => _searchQuery = '');
@@ -874,11 +1015,13 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                               : null,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(99),
-                            borderSide: const BorderSide(color: AppColors.slate200),
+                            borderSide:
+                                const BorderSide(color: AppColors.slate200),
                           ),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(99),
-                            borderSide: const BorderSide(color: AppColors.slate200),
+                            borderSide:
+                                const BorderSide(color: AppColors.slate200),
                           ),
                         ),
                         onChanged: (val) {
@@ -892,12 +1035,17 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                         textInputAction: TextInputAction.search,
                       ),
                     ),
-                    if (_selectedTopic != null || _selectedDate != null || _searchQuery.isNotEmpty) ...[
+                    if (_selectedTopic != null ||
+                        _selectedDate != null ||
+                        _searchQuery.isNotEmpty) ...[
                       const SizedBox(width: 8),
                       TextButton.icon(
                         onPressed: _resetFilters,
-                        icon: const Icon(Icons.restart_alt, size: 16, color: AppColors.slate600),
-                        label: Text('Clear', style: GoogleFonts.inter(fontSize: 12, color: AppColors.slate600)),
+                        icon: const Icon(Icons.restart_alt,
+                            size: 16, color: AppColors.slate600),
+                        label: Text('Clear',
+                            style: GoogleFonts.inter(
+                                fontSize: 12, color: AppColors.slate600)),
                       ),
                     ],
                   ],
@@ -913,13 +1061,20 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
               labelColor: AppColors.navy,
               unselectedLabelColor: AppColors.slate400,
               indicatorColor: AppColors.navy,
-              labelStyle: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600),
+              labelStyle:
+                  GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600),
               unselectedLabelStyle: GoogleFonts.inter(fontSize: 11),
               tabs: const [
-                Tab(icon: Icon(Icons.article_outlined, size: 16), text: 'Notes'),
+                Tab(
+                    icon: Icon(Icons.article_outlined, size: 16),
+                    text: 'Notes'),
                 Tab(icon: Icon(Icons.style_outlined, size: 16), text: 'Cards'),
-                Tab(icon: Icon(Icons.play_circle_outline, size: 16), text: 'Videos'),
-                Tab(icon: Icon(Icons.menu_book_outlined, size: 16), text: 'Tests'),
+                Tab(
+                    icon: Icon(Icons.play_circle_outline, size: 16),
+                    text: 'Videos'),
+                Tab(
+                    icon: Icon(Icons.menu_book_outlined, size: 16),
+                    text: 'Tests'),
                 Tab(icon: Icon(Icons.forum_outlined, size: 16), text: 'Doubts'),
               ],
             ),
@@ -933,10 +1088,12 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            const Icon(Icons.error_outline, size: 44, color: AppColors.error),
+                            const Icon(Icons.error_outline,
+                                size: 44, color: AppColors.error),
                             const SizedBox(height: 12),
                             Text('Unable to load content.',
-                                style: GoogleFonts.inter(fontSize: 14, color: AppColors.slate700)),
+                                style: GoogleFonts.inter(
+                                    fontSize: 14, color: AppColors.slate700)),
                             const SizedBox(height: 16),
                             ElevatedButton(
                               onPressed: () {
@@ -945,9 +1102,13 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                               },
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.navy,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(99)),
                               ),
-                              child: Text('Retry', style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w600)),
+                              child: Text('Retry',
+                                  style: GoogleFonts.inter(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600)),
                             ),
                           ],
                         ),
@@ -955,7 +1116,10 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                     : TabBarView(
                         controller: _tabController,
                         children: [
-                          _NotesTab(notes: _filteredNotes, emptyMessage: _getEmptyMessage('notes'), onTap: _showNoteDialog),
+                          _NotesTab(
+                              notes: _filteredNotes,
+                              emptyMessage: _getEmptyMessage('notes'),
+                              onTap: _showNoteDialog),
                           _FlashcardsTab(
                             flashcards: _filteredFlashcards,
                             emptyMessage: _getEmptyMessage('flashcards'),
@@ -964,17 +1128,23 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                             isAdmin: _isAdmin,
                             activeIndex: _activeCardIndex,
                             isFlipped: _isFlipped,
-                            onFlip: () => setState(() => _isFlipped = !_isFlipped),
+                            onFlip: () =>
+                                setState(() => _isFlipped = !_isFlipped),
                             onPrev: () => setState(() {
                               _isFlipped = false;
-                              _activeCardIndex = (_activeCardIndex - 1 + _filteredFlashcards.length) % _filteredFlashcards.length;
+                              _activeCardIndex = (_activeCardIndex -
+                                      1 +
+                                      _filteredFlashcards.length) %
+                                  _filteredFlashcards.length;
                             }),
                             onNext: () => setState(() {
                               _isFlipped = false;
-                              _activeCardIndex = (_activeCardIndex + 1) % _filteredFlashcards.length;
+                              _activeCardIndex = (_activeCardIndex + 1) %
+                                  _filteredFlashcards.length;
                             }),
                             onDelete: (fid) => _deleteFlashcard(fid),
-                            onAddCard: _isAdmin ? _showAddFlashcardDialog : null,
+                            onAddCard:
+                                _isAdmin ? _showAddFlashcardDialog : null,
                             onUpgrade: () => context.push('/pricing'),
                           ),
                           _VideosTab(
@@ -986,7 +1156,11 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                             onOpenVideo: (v) => _openVideo(v),
                             onResetFilters: _resetFilters,
                           ),
-                          _TestsTab(tests: _filteredTests, emptyMessage: _getEmptyMessage('mock tests'), isPremium: _isPremium),
+                          _TestsTab(
+                              tests: _filteredTests,
+                              emptyMessage:
+                                  _getEmptyMessage('dedication tests'),
+                              isPremium: _isPremium),
                           _DoubtsTab(
                             discussions: _filteredDiscussions,
                             emptyMessage: _getEmptyMessage('doubts'),
@@ -1010,7 +1184,8 @@ class _NotesTab extends StatelessWidget {
   final List notes;
   final String emptyMessage;
   final Function(Map) onTap;
-  const _NotesTab({required this.notes, required this.emptyMessage, required this.onTap});
+  const _NotesTab(
+      {required this.notes, required this.emptyMessage, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -1032,7 +1207,10 @@ class _NotesTab extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: AppColors.slate100),
               boxShadow: [
-                BoxShadow(color: Colors.black.withAlpha(8), blurRadius: 6, offset: const Offset(0, 2)),
+                BoxShadow(
+                    color: Colors.black.withAlpha(8),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2)),
               ],
             ),
             child: Column(
@@ -1041,30 +1219,38 @@ class _NotesTab extends StatelessWidget {
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: AppColors.violet.withAlpha(20),
                         borderRadius: BorderRadius.circular(99),
                       ),
                       child: Text('NOTE',
                           style: GoogleFonts.inter(
-                              fontSize: 9, fontWeight: FontWeight.w800,
-                              letterSpacing: 1.2, color: AppColors.violet)),
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.2,
+                              color: AppColors.violet)),
                     ),
                     if (n['premium_only'] == true) ...[
                       const SizedBox(width: 6),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF59E0B),
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.lock, size: 10, color: Colors.white),
+                            const Icon(Icons.lock,
+                                size: 10, color: Colors.white),
                             const SizedBox(width: 2),
                             Text('Premium',
-                                style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.w800, color: Colors.white)),
+                                style: GoogleFonts.inter(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white)),
                           ],
                         ),
                       ),
@@ -1073,7 +1259,10 @@ class _NotesTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(n['title'] ?? '',
-                    style: GoogleFonts.fraunces(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.navy)),
+                    style: GoogleFonts.fraunces(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navy)),
                 const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1082,14 +1271,19 @@ class _NotesTab extends StatelessWidget {
                       n['created_at'] != null
                           ? _formatDate(n['created_at'])
                           : '',
-                      style: GoogleFonts.inter(fontSize: 11, color: AppColors.slate400),
+                      style: GoogleFonts.inter(
+                          fontSize: 11, color: AppColors.slate400),
                     ),
                     Row(
                       children: [
                         Text('Read Note',
-                            style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.blue)),
+                            style: GoogleFonts.inter(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.blue)),
                         const SizedBox(width: 2),
-                        const Icon(Icons.arrow_forward, size: 12, color: AppColors.blue),
+                        const Icon(Icons.arrow_forward,
+                            size: 12, color: AppColors.blue),
                       ],
                     ),
                   ],
@@ -1155,10 +1349,12 @@ class _FlashcardsTab extends StatelessWidget {
               alignment: Alignment.centerRight,
               child: ElevatedButton.icon(
                 icon: const Icon(Icons.add, size: 16),
-                label: Text('Add Card', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                label: Text('Add Card',
+                    style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.violet,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(99)),
                 ),
                 onPressed: onAddCard,
               ),
@@ -1180,7 +1376,10 @@ class _FlashcardsTab extends StatelessWidget {
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(color: AppColors.slate200),
                   boxShadow: [
-                    BoxShadow(color: Colors.black.withAlpha(15), blurRadius: 12, offset: const Offset(0, 4)),
+                    BoxShadow(
+                        color: Colors.black.withAlpha(15),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4)),
                   ],
                 ),
                 child: Column(
@@ -1192,10 +1391,13 @@ class _FlashcardsTab extends StatelessWidget {
                         Text(
                           isFlipped ? 'ANSWER (BACK)' : 'QUESTION (FRONT)',
                           style: GoogleFonts.inter(
-                              fontSize: 10, fontWeight: FontWeight.w700,
-                              letterSpacing: 1.2, color: AppColors.slate400),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.2,
+                              color: AppColors.slate400),
                         ),
-                        const Icon(Icons.refresh, size: 14, color: AppColors.slate400),
+                        const Icon(Icons.refresh,
+                            size: 14, color: AppColors.slate400),
                       ],
                     ),
                     Text(
@@ -1204,16 +1406,23 @@ class _FlashcardsTab extends StatelessWidget {
                           : flashcards[activeIndex]['front']?.toString() ?? '',
                       textAlign: TextAlign.center,
                       style: GoogleFonts.fraunces(
-                          fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.navy),
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.navy),
                     ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Tap to flip', style: GoogleFonts.inter(fontSize: 11, color: AppColors.slate400)),
+                        Text('Tap to flip',
+                            style: GoogleFonts.inter(
+                                fontSize: 11, color: AppColors.slate400)),
                         if (isAdmin)
                           GestureDetector(
-                            onTap: () => onDelete(flashcards[activeIndex]['_id']?.toString() ?? ''),
-                            child: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                            onTap: () => onDelete(
+                                flashcards[activeIndex]['_id']?.toString() ??
+                                    ''),
+                            child: const Icon(Icons.delete_outline,
+                                size: 18, color: Colors.red),
                           ),
                       ],
                     ),
@@ -1228,23 +1437,27 @@ class _FlashcardsTab extends StatelessWidget {
                 OutlinedButton(
                   onPressed: onPrev,
                   style: OutlinedButton.styleFrom(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(99)),
                   ),
                   child: Text('Prev', style: GoogleFonts.inter()),
                 ),
                 const SizedBox(width: 16),
                 Text(
                   '${activeIndex + 1} of ${flashcards.length}',
-                  style: GoogleFonts.jetBrainsMono(fontSize: 13, color: AppColors.navy),
+                  style: GoogleFonts.jetBrainsMono(
+                      fontSize: 13, color: AppColors.navy),
                 ),
                 const SizedBox(width: 16),
                 ElevatedButton(
                   onPressed: onNext,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.navy,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(99)),
                   ),
-                  child: Text('Next', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                  child: Text('Next',
+                      style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
                 ),
               ],
             ),
@@ -1296,7 +1509,9 @@ class _VideosTabState extends State<_VideosTab> {
 
     // Apply secondary chapter filter
     List filtered = widget.videos.where((v) {
-      if (_selectedChapter != null && _selectedChapter!.isNotEmpty && _selectedChapter != 'All Chapters') {
+      if (_selectedChapter != null &&
+          _selectedChapter!.isNotEmpty &&
+          _selectedChapter != 'All Chapters') {
         final top = v['topic']?.toString().trim() ?? '';
         if (top != _selectedChapter) return false;
       }
@@ -1337,7 +1552,8 @@ class _VideosTabState extends State<_VideosTab> {
               children: [
                 // Class selector pill
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
                     color: AppColors.blue.withAlpha(12),
                     borderRadius: BorderRadius.circular(99),
@@ -1346,7 +1562,8 @@ class _VideosTabState extends State<_VideosTab> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.school_outlined, size: 14, color: AppColors.blue),
+                      const Icon(Icons.school_outlined,
+                          size: 14, color: AppColors.blue),
                       const SizedBox(width: 4),
                       Text(
                         'Class ${widget.userClass}',
@@ -1363,12 +1580,15 @@ class _VideosTabState extends State<_VideosTab> {
 
                 // Chapter selector dropdown pill
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                   decoration: BoxDecoration(
                     color: AppColors.white,
                     borderRadius: BorderRadius.circular(99),
                     border: Border.all(
-                      color: _selectedChapter != null ? AppColors.blue : AppColors.slate300,
+                      color: _selectedChapter != null
+                          ? AppColors.blue
+                          : AppColors.slate300,
                       width: _selectedChapter != null ? 1.5 : 1.0,
                     ),
                   ),
@@ -1377,22 +1597,30 @@ class _VideosTabState extends State<_VideosTab> {
                       value: _selectedChapter,
                       hint: Text(
                         'All Chapters',
-                        style: GoogleFonts.inter(fontSize: 12, color: AppColors.navy, fontWeight: FontWeight.w600),
+                        style: GoogleFonts.inter(
+                            fontSize: 12,
+                            color: AppColors.navy,
+                            fontWeight: FontWeight.w600),
                       ),
-                      icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: AppColors.navy),
+                      icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                          size: 18, color: AppColors.navy),
                       isDense: true,
-                      style: GoogleFonts.inter(fontSize: 12, color: AppColors.navy),
+                      style: GoogleFonts.inter(
+                          fontSize: 12, color: AppColors.navy),
                       items: [
                         DropdownMenuItem<String>(
                           value: null,
-                          child: Text('All Chapters', style: GoogleFonts.inter(fontSize: 12, color: AppColors.navy)),
+                          child: Text('All Chapters',
+                              style: GoogleFonts.inter(
+                                  fontSize: 12, color: AppColors.navy)),
                         ),
                         ...chapters.map((ch) {
                           return DropdownMenuItem<String>(
                             value: ch,
                             child: Text(
                               ch,
-                              style: GoogleFonts.inter(fontSize: 12, color: AppColors.navy),
+                              style: GoogleFonts.inter(
+                                  fontSize: 12, color: AppColors.navy),
                               overflow: TextOverflow.ellipsis,
                             ),
                           );
@@ -1408,7 +1636,8 @@ class _VideosTabState extends State<_VideosTab> {
 
                 // Sort option pill
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
                   decoration: BoxDecoration(
                     color: AppColors.white,
                     borderRadius: BorderRadius.circular(99),
@@ -1417,14 +1646,23 @@ class _VideosTabState extends State<_VideosTab> {
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<String>(
                       value: _sortOption,
-                      icon: const Icon(Icons.tune_rounded, size: 14, color: AppColors.navy),
+                      icon: const Icon(Icons.tune_rounded,
+                          size: 14, color: AppColors.navy),
                       isDense: true,
-                      style: GoogleFonts.inter(fontSize: 12, color: AppColors.navy, fontWeight: FontWeight.w600),
+                      style: GoogleFonts.inter(
+                          fontSize: 12,
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w600),
                       items: const [
-                        DropdownMenuItem(value: 'Latest', child: Text('Sort: Latest')),
-                        DropdownMenuItem(value: 'Oldest', child: Text('Sort: Oldest')),
-                        DropdownMenuItem(value: 'Most Viewed', child: Text('Sort: Most Viewed')),
-                        DropdownMenuItem(value: 'Alphabetical', child: Text('Sort: A-Z')),
+                        DropdownMenuItem(
+                            value: 'Latest', child: Text('Sort: Latest')),
+                        DropdownMenuItem(
+                            value: 'Oldest', child: Text('Sort: Oldest')),
+                        DropdownMenuItem(
+                            value: 'Most Viewed',
+                            child: Text('Sort: Most Viewed')),
+                        DropdownMenuItem(
+                            value: 'Alphabetical', child: Text('Sort: A-Z')),
                       ],
                       onChanged: (val) {
                         if (val != null) {
@@ -1458,7 +1696,8 @@ class _VideosTabState extends State<_VideosTab> {
                   itemCount: filtered.length,
                   itemBuilder: (ctx, i) {
                     final v = filtered[i];
-                    final bool isLocked = (v['premium_only'] == true) && !widget.isPremium;
+                    final bool isLocked =
+                        (v['premium_only'] == true) && !widget.isPremium;
                     return VideoCard(
                       video: v,
                       isLocked: isLocked,
@@ -1502,16 +1741,22 @@ class _EmptyVideos extends StatelessWidget {
                 color: AppColors.blue.withAlpha(20),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.play_circle_outline, size: 28, color: AppColors.blue),
+              child: const Icon(Icons.play_circle_outline,
+                  size: 28, color: AppColors.blue),
             ),
             const SizedBox(height: 12),
             Text(
               'No Videos Found',
-              style: GoogleFonts.fraunces(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.navy),
+              style: GoogleFonts.fraunces(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navy),
             ),
             const SizedBox(height: 6),
             Text(
-              message.isNotEmpty ? message : 'Try changing your filters or search keyword.',
+              message.isNotEmpty
+                  ? message
+                  : 'Try changing your filters or search keyword.',
               textAlign: TextAlign.center,
               style: GoogleFonts.inter(fontSize: 13, color: AppColors.slate500),
             ),
@@ -1519,11 +1764,15 @@ class _EmptyVideos extends StatelessWidget {
             ElevatedButton.icon(
               onPressed: onClear,
               icon: const Icon(Icons.restart_alt, size: 16),
-              label: Text('Clear Filters', style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600)),
+              label: Text('Clear Filters',
+                  style: GoogleFonts.inter(
+                      fontSize: 13, fontWeight: FontWeight.w600)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.navy,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(99)),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
               ),
             ),
           ],
@@ -1538,7 +1787,10 @@ class _TestsTab extends StatelessWidget {
   final List tests;
   final String emptyMessage;
   final bool isPremium;
-  const _TestsTab({required this.tests, required this.emptyMessage, required this.isPremium});
+  const _TestsTab(
+      {required this.tests,
+      required this.emptyMessage,
+      required this.isPremium});
 
   @override
   Widget build(BuildContext context) {
@@ -1564,47 +1816,64 @@ class _TestsTab extends StatelessWidget {
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: AppColors.blue.withAlpha(20),
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Text(
                       '${t['test_type'] ?? ''} Test'.toUpperCase(),
-                      style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1, color: AppColors.blue),
+                      style: GoogleFonts.inter(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1,
+                          color: AppColors.blue),
                     ),
                   ),
                   if (isPremiumTest) ...[
                     const SizedBox(width: 6),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: const Color(0xFFF59E0B),
                         borderRadius: BorderRadius.circular(99),
                       ),
                       child: Text('Premium',
-                          style: GoogleFonts.inter(fontSize: 9, fontWeight: FontWeight.w800, color: Colors.white)),
+                          style: GoogleFonts.inter(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white)),
                     ),
                   ],
                 ],
               ),
               const SizedBox(height: 8),
               Text(t['title'] ?? '',
-                  style: GoogleFonts.fraunces(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.navy)),
+                  style: GoogleFonts.fraunces(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy)),
               if ((t['description'] as String?)?.isNotEmpty == true) ...[
                 const SizedBox(height: 4),
                 Text(t['description'] ?? '',
-                    style: GoogleFonts.inter(fontSize: 12, color: AppColors.slate500),
-                    maxLines: 2, overflow: TextOverflow.ellipsis),
+                    style: GoogleFonts.inter(
+                        fontSize: 12, color: AppColors.slate500),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis),
               ],
               const SizedBox(height: 8),
               Row(
                 children: [
                   Text('Duration: ${t['duration_minutes'] ?? '—'}m',
-                      style: GoogleFonts.inter(fontSize: 11, color: AppColors.slate400)),
+                      style: GoogleFonts.inter(
+                          fontSize: 11, color: AppColors.slate400)),
                   const SizedBox(width: 16),
-                  Text('Questions: ${(t['question_ids'] as List?)?.length ?? 0}',
-                      style: GoogleFonts.inter(fontSize: 11, color: AppColors.slate400)),
+                  Text(
+                      'Questions: ${(t['question_ids'] as List?)?.length ?? 0}',
+                      style: GoogleFonts.inter(
+                          fontSize: 11, color: AppColors.slate400)),
                 ],
               ),
               const SizedBox(height: 12),
@@ -1612,20 +1881,29 @@ class _TestsTab extends StatelessWidget {
                 alignment: Alignment.centerRight,
                 child: ElevatedButton(
                   onPressed: locked
-                      ? () => showToast(context, 'Premium upgrade required to unlock tests.', isError: true)
+                      ? () => showToast(
+                          context, 'Premium upgrade required to unlock tests.',
+                          isError: true)
                       : () => context.push('/tests/${t['_id']}/live'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: locked ? const Color(0xFFF59E0B) : AppColors.navy,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    backgroundColor:
+                        locked ? const Color(0xFFF59E0B) : AppColors.navy,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(99)),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   ),
                   child: locked
                       ? Row(mainAxisSize: MainAxisSize.min, children: [
                           const Icon(Icons.lock, size: 12),
                           const SizedBox(width: 4),
-                          Text('Locked', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
+                          Text('Locked',
+                              style: GoogleFonts.inter(
+                                  fontSize: 12, fontWeight: FontWeight.w600)),
                         ])
-                      : Text('Start Test', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
+                      : Text('Start Test',
+                          style: GoogleFonts.inter(
+                              fontSize: 12, fontWeight: FontWeight.w600)),
                 ),
               ),
             ],
@@ -1666,14 +1944,21 @@ class _DoubtsTab extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('Doubts Discussion Board',
-                  style: GoogleFonts.fraunces(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.navy)),
+                  style: GoogleFonts.fraunces(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy)),
               ElevatedButton.icon(
                 icon: const Icon(Icons.add, size: 14),
-                label: Text('Ask', style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600)),
+                label: Text('Ask',
+                    style: GoogleFonts.inter(
+                        fontSize: 12, fontWeight: FontWeight.w600)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.violet,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(99)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 ),
                 onPressed: onAskDoubt,
               ),
@@ -1708,19 +1993,30 @@ class _DoubtsTab extends StatelessWidget {
                                 children: [
                                   Text(t['title'] ?? '',
                                       style: GoogleFonts.fraunces(
-                                          fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.navy)),
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.navy)),
                                   const SizedBox(height: 4),
                                   Text(t['body'] ?? '',
-                                      style: GoogleFonts.inter(fontSize: 12, color: AppColors.slate600),
-                                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                                      style: GoogleFonts.inter(
+                                          fontSize: 12,
+                                          color: AppColors.slate600),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis),
                                   const SizedBox(height: 6),
                                   Row(
                                     children: [
-                                      Text('${t['user_name'] ?? ''} (${t['user_role'] ?? ''})',
-                                          style: GoogleFonts.inter(fontSize: 10, color: AppColors.slate400)),
+                                      Text(
+                                          '${t['user_name'] ?? ''} (${t['user_role'] ?? ''})',
+                                          style: GoogleFonts.inter(
+                                              fontSize: 10,
+                                              color: AppColors.slate400)),
                                       const SizedBox(width: 8),
-                                      Text('Replies: ${t['replies_count'] ?? 0}',
-                                          style: GoogleFonts.inter(fontSize: 10, color: AppColors.slate400)),
+                                      Text(
+                                          'Replies: ${t['replies_count'] ?? 0}',
+                                          style: GoogleFonts.inter(
+                                              fontSize: 10,
+                                              color: AppColors.slate400)),
                                     ],
                                   ),
                                 ],
@@ -1728,10 +2024,12 @@ class _DoubtsTab extends StatelessWidget {
                             ),
                             if (isOwn || isAdmin)
                               GestureDetector(
-                                onTap: () => onDeleteThread(t['_id']?.toString() ?? ''),
+                                onTap: () =>
+                                    onDeleteThread(t['_id']?.toString() ?? ''),
                                 child: const Padding(
                                   padding: EdgeInsets.only(left: 8),
-                                  child: Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                                  child: Icon(Icons.delete_outline,
+                                      size: 18, color: Colors.red),
                                 ),
                               ),
                           ],
@@ -1788,16 +2086,21 @@ class _PremiumLock extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 48, height: 48,
+            width: 48,
+            height: 48,
             decoration: const BoxDecoration(
               color: Color(0xFFFEF3C7),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.lock_outline, size: 22, color: Color(0xFFF59E0B)),
+            child: const Icon(Icons.lock_outline,
+                size: 22, color: Color(0xFFF59E0B)),
           ),
           const SizedBox(height: 12),
           Text('Premium Content Locked',
-              style: GoogleFonts.fraunces(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.navy)),
+              style: GoogleFonts.fraunces(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navy)),
           const SizedBox(height: 8),
           Text(
             'This content is exclusively available for premium members. Upgrade to C Maths Premium to access it.',
@@ -1809,11 +2112,13 @@ class _PremiumLock extends StatelessWidget {
             onPressed: onUpgrade,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.navy,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(99)),
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
             ),
             child: Text('View Premium Plans',
-                style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600)),
+                style: GoogleFonts.inter(
+                    fontSize: 13, fontWeight: FontWeight.w600)),
           ),
         ],
       ),

@@ -84,17 +84,21 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
   @override
   Widget build(BuildContext context) {
     final completedTestIds = ref.watch(completedTestIdsProvider);
-    final completed = _items
+    // Consistency League attendance is entered only through its own screen.
+    // This catalogue remains the home for scheduled final tests and results.
+    final finalTests =
+        _items.where((test) => test.testType == 'final').toList();
+    final completed = finalTests
         .where((test) => hasSubmittedTestResult(test, completedTestIds))
         .toList()
       ..sort(
           (a, b) => (b.mySubmittedAt ?? '').compareTo(a.mySubmittedAt ?? ''));
-    final available = _items
+    final available = finalTests
         .where((test) => !hasSubmittedTestResult(test, completedTestIds))
         .toList();
 
     return MainScaffold(
-      title: 'Dedication & Final Tests',
+      title: 'Consistency League & Final Tests',
       body: _loading
           ? const LoadingIndicator()
           : RefreshIndicator(
@@ -112,18 +116,20 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
                             letterSpacing: 2,
                             color: AppColors.blue)),
                     const SizedBox(height: 4),
-                    Text('Dedication & final tests',
+                    Text('Consistency League & final tests',
                         style: GoogleFonts.fraunces(
                             fontSize: 28,
                             fontWeight: FontWeight.w600,
                             color: AppColors.navy)),
                     const SizedBox(height: 4),
                     Text(
-                      'Build consistency with daily Dedication Tests, and attend final tests during their scheduled window.',
+                      'Build a daily participation streak in the Consistency League, and attend final tests during their scheduled window.',
                       style: GoogleFonts.inter(
                           fontSize: 13, color: AppColors.slate500),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 16),
+                    const _ConsistencyLeagueEntryCard(),
+                    const SizedBox(height: 22),
                     if (available.isEmpty && completed.isEmpty)
                       const EmptyState(
                         message: 'No tests published yet. Check back soon!',
@@ -174,6 +180,66 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
       );
 }
 
+class _ConsistencyLeagueEntryCard extends StatelessWidget {
+  const _ConsistencyLeagueEntryCard();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF111E55), Color(0xFF4338CA), Color(0xFF7C3AED)],
+          ),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                color: Colors.white.withAlpha(28),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(Icons.local_fire_department_rounded,
+                  color: Color(0xFFFBBF24)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('CONSISTENCY LEAGUE',
+                      style: GoogleFonts.inter(
+                          fontSize: 9,
+                          letterSpacing: 1.25,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFFFDE68A))),
+                  const SizedBox(height: 3),
+                  Text('View your monthly challenge',
+                      style: GoogleFonts.fraunces(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white)),
+                ],
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () => context.push('/consistency-league'),
+              style: ElevatedButton.styleFrom(
+                elevation: 0,
+                backgroundColor: const Color(0xFFFBBF24),
+                foregroundColor: AppColors.navy,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(99)),
+              ),
+              child: const Text('View'),
+            ),
+          ],
+        ),
+      );
+}
+
 class _TestCard extends StatelessWidget {
   final TestModel test;
   final bool recentlyCompleted;
@@ -215,7 +281,7 @@ class _TestCard extends StatelessWidget {
                 ),
                 child: Text(
                   test.testType == 'dedication'
-                      ? 'DEDICATION TEST'
+                      ? 'CONSISTENCY LEAGUE'
                       : 'FINAL TEST',
                   style: GoogleFonts.inter(
                     fontSize: 10,

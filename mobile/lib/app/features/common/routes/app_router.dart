@@ -13,6 +13,7 @@ import '../../dashboard/presentation/student_dashboard_screen.dart';
 import '../../questions/presentation/question_bank_screen.dart';
 import '../../questions/presentation/explorer_screen.dart';
 import '../../tests/presentation/tests_list_screen.dart';
+import '../../tests/presentation/consistency_league_screen.dart';
 import '../../tests/presentation/live_test_screen.dart';
 import '../../tests/presentation/test_result_screen.dart';
 import '../../videos/presentation/videos_screen.dart';
@@ -237,6 +238,11 @@ final routerProvider = Provider<GoRouter>((ref) {
                 path: '/tests',
                 pageBuilder: (context, state) => _buildFadeSlidePage(
                     state: state, child: const TestsListScreen()),
+              ),
+              GoRoute(
+                path: '/consistency-league',
+                pageBuilder: (context, state) => _buildFadeSlidePage(
+                    state: state, child: const ConsistencyLeagueScreen()),
               ),
             ],
           ),

@@ -781,7 +781,7 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Total points accumulated across Dedication and Final Tests.',
+                        'Total points accumulated across Consistency League and Final Tests.',
                         style: GoogleFonts.inter(
                             fontSize: 12, color: AppColors.slate500),
                       ),
@@ -921,7 +921,9 @@ class _LeaderboardScreenState extends ConsumerState<LeaderboardScreen> {
                                     ),
                                   ),
                                   child: Text(
-                                    isFinal ? 'FINAL EXAM' : 'DEDICATION TEST',
+                                    isFinal
+                                        ? 'FINAL EXAM'
+                                        : 'CONSISTENCY LEAGUE',
                                     style: GoogleFonts.inter(
                                       fontSize: 9,
                                       fontWeight: FontWeight.w700,

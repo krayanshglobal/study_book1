@@ -89,11 +89,11 @@ def _normalise_and_validate_schedule(doc: dict, *, allow_past: bool = False) -> 
             try:
                 parsed_date = datetime.strptime(dedication_date, "%Y-%m-%d").date()
             except ValueError as exc:
-                raise HTTPException(status_code=422, detail="Invalid Dedication Test date") from exc
+                raise HTTPException(status_code=422, detail="Invalid Consistency League test date") from exc
             if not allow_past and parsed_date < ist_now().date():
                 raise HTTPException(
                     status_code=422,
-                    detail="Dedication Test date cannot be in the past",
+                    detail="Consistency League test date cannot be in the past",
                 )
         doc["scheduled_date"] = None
         doc["start_date"] = None
@@ -131,7 +131,7 @@ def _normalise_and_validate_schedule(doc: dict, *, allow_past: bool = False) -> 
 
 
 def _enforce_test_access(user: dict, test: dict) -> None:
-    """Dedication Tests are participation-gated; other tests retain Premium access."""
+    """Consistency League tests are participation-gated; other tests retain Premium access."""
     if user.get("role") in ("admin", "superadmin") or is_dedication_test(test):
         return
     if not has_active_premium(user):
@@ -603,7 +603,7 @@ async def my_result(tid: str, user=Depends(get_current_user)):
 async def create_test(body: TestCreate, admin=Depends(require_role("admin", "superadmin"))):
     from server import db
     if body.test_type == "dedication" and not body.dedication_date:
-        raise HTTPException(status_code=422, detail="Dedication Test date is required")
+        raise HTTPException(status_code=422, detail="Consistency League test date is required")
     doc = _normalise_and_validate_schedule(body.model_dump())
     raw_question_ids = doc.get("question_ids") or []
     q_oids = [ObjectId(qid) for qid in raw_question_ids if ObjectId.is_valid(qid)]

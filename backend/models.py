@@ -211,10 +211,10 @@ class SubmitTestInput(BaseModel):
     answers: List[AnswerInput]
 
 
-# ---------- Dedication monthly participation ----------
+# ---------- Consistency League monthly participation ----------
 class DedicationPollCreate(BaseModel):
     month_key: Optional[str] = None  # YYYY-MM; defaults to the server's IST month
-    title: str = "Monthly Dedication Challenge"
+    title: str = "Monthly Consistency League"
     description: str = "Maintain your daily participation for one month."
     class_levels: List[Literal["8", "9", "10"]] = Field(
         default_factory=lambda: ["8", "9", "10"]
@@ -227,6 +227,17 @@ class DedicationPollUpdate(BaseModel):
     description: Optional[str] = None
     class_levels: Optional[List[Literal["8", "9", "10"]]] = None
     is_active: Optional[bool] = None
+
+
+class ConsistencyParticipantCreate(BaseModel):
+    user_id: str
+    join_date: Optional[str] = None  # YYYY-MM-DD in Asia/Kolkata; defaults to today
+
+
+class ConsistencyParticipantUpdate(BaseModel):
+    status: Optional[Literal["active", "disqualified", "completed"]] = None
+    join_date: Optional[str] = None
+    disqualification_reason: Optional[str] = None
 
 
 # ---------- Video ----------

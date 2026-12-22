@@ -161,11 +161,12 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     Map<String, dynamic>? dedication = {
       'banner': {
         'state': 'registration_closed',
-        'title': 'Monthly Dedication Test',
+        'status_label': 'Registration Closed',
+        'title': 'Monthly Consistency League',
         'message':
             'Registration is open only from the 1st to the 10th of every month.',
-        'button_label': 'Registration Closed',
-        'button_enabled': false,
+        'button_label': 'View Challenge',
+        'button_enabled': true,
         'dedication_percentage': 0,
         'streak_days': 0,
         'remaining_days': 0,
@@ -175,7 +176,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     List<PromoModel> promos = [];
     double testPoints = 0;
 
-    // Dedication Tests are open to participating students independent of the
+    // Consistency League tests are open to participants independent of the
     // premium plan, so their schedule and status are always requested.
     try {
       final response = await dioClient.get(ApiEndpoints.upcomingTests);
@@ -244,28 +245,6 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     _startPromoAutoSlide();
   }
 
-  Future<void> _joinDedication() async {
-    try {
-      await dioClient.post(ApiEndpoints.dedicationJoin);
-      if (!mounted) return;
-      showToast(context, 'You joined this month\'s Dedication Test!');
-      await _load();
-    } catch (error) {
-      if (!mounted) return;
-      showToast(context, formatApiError(error), isError: true);
-    }
-  }
-
-  void _openDedicationTest() {
-    final banner = _dedication?['banner'];
-    final ids = banner is Map ? banner['today_test_ids'] : null;
-    if (ids is List && ids.isNotEmpty) {
-      context.push('/tests/${ids.first}/live');
-    } else {
-      context.go('/tests');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authProvider).user;
@@ -281,20 +260,13 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     final myRank = _lb.indexWhere((x) => x['user_id'] == user?.id);
     final rankStr = myRank >= 0 ? '#${myRank + 1}' : '—';
 
-    // Legacy undated tests remain immediately available. Dated Dedication
-    // Tests and final tests use their server-defined availability.
+    // Consistency League attendance stays inside View Challenge. The standard
+    // dashboard schedule therefore advertises final tests only.
     Map? soonest;
     DateTime? soonestStart, soonestEnd;
     bool isAnytimeMock = false;
     for (final t in _upcoming) {
-      if ((t['test_type'] == 'mock' || t['test_type'] == 'dedication') &&
-          (t['dedication_date'] == null ||
-              t['dedication_date'].toString().isEmpty)) {
-        soonest = t;
-        soonestStart = now;
-        isAnytimeMock = true;
-        break;
-      }
+      if (t['test_type'] == 'mock' || t['test_type'] == 'dedication') continue;
       final start = _parseTestTime(t, 'start_time');
       final end = _parseTestTime(t, 'end_time');
       if (start == null || end == null || end.isBefore(now)) continue;
@@ -369,19 +341,13 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                       const SizedBox(height: 16),
                     ],
 
-                    // Monthly Dedication Test participation challenge.
+                    // Consistency League summary. Joining and attendance are
+                    // intentionally kept inside the challenge screen.
                     if (_dedication?['banner'] is Map) ...[
-                      _DedicationBanner(
+                      _ConsistencyLeagueBanner(
                         data: Map<String, dynamic>.from(
                             _dedication!['banner'] as Map),
-                        onTap: () {
-                          final state = _dedication!['banner']['state'];
-                          if (state == 'registration_open') {
-                            _joinDedication();
-                          } else if (state == 'active') {
-                            _openDedicationTest();
-                          }
-                        },
+                        onTap: () => context.push('/consistency-league'),
                       ),
                       const SizedBox(height: 16),
                     ],
@@ -1581,11 +1547,11 @@ class _OffersEmptyCard extends StatelessWidget {
 // 4. Test Schedule Card
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _DedicationBanner extends StatelessWidget {
+class _ConsistencyLeagueBanner extends StatelessWidget {
   final Map<String, dynamic> data;
   final VoidCallback onTap;
 
-  const _DedicationBanner({required this.data, required this.onTap});
+  const _ConsistencyLeagueBanner({required this.data, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -1639,7 +1605,7 @@ class _DedicationBanner extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                             color: const Color(0xFFFDE68A))),
                     const SizedBox(height: 2),
-                    Text(data['title']?.toString() ?? 'Dedication Test',
+                    Text(data['title']?.toString() ?? 'Consistency League',
                         style: GoogleFonts.fraunces(
                             fontSize: 19,
                             fontWeight: FontWeight.w700,
@@ -1662,6 +1628,19 @@ class _DedicationBanner extends StatelessWidget {
                   height: 1.35,
                   fontWeight: FontWeight.w500,
                   color: Colors.white.withAlpha(225))),
+          const SizedBox(height: 9),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            decoration: BoxDecoration(
+              color: Colors.white.withAlpha(25),
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Text(data['status_label']?.toString() ?? 'Not Joined',
+                style: GoogleFonts.inter(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white)),
+          ),
           if (active) ...[
             const SizedBox(height: 13),
             ClipRRect(
@@ -1677,10 +1656,10 @@ class _DedicationBanner extends StatelessWidget {
             const SizedBox(height: 12),
             Row(
               children: [
-                _DedicationMetric(
+                _ConsistencyMetric(
                     label: 'STREAK', value: '${data['streak_days'] ?? 0} days'),
                 const SizedBox(width: 24),
-                _DedicationMetric(
+                _ConsistencyMetric(
                     label: 'REMAINING',
                     value: '${data['remaining_days'] ?? 0} days'),
               ],
@@ -1701,7 +1680,7 @@ class _DedicationBanner extends StatelessWidget {
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12)),
               ),
-              child: Text(data['button_label']?.toString() ?? 'Join Now',
+              child: Text(data['button_label']?.toString() ?? 'View Challenge',
                   style: GoogleFonts.inter(
                       fontSize: 13, fontWeight: FontWeight.w700)),
             ),
@@ -1712,11 +1691,11 @@ class _DedicationBanner extends StatelessWidget {
   }
 }
 
-class _DedicationMetric extends StatelessWidget {
+class _ConsistencyMetric extends StatelessWidget {
   final String label;
   final String value;
 
-  const _DedicationMetric({required this.label, required this.value});
+  const _ConsistencyMetric({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) => Column(
@@ -2730,7 +2709,7 @@ class _TestReminderBanner extends StatelessWidget {
               children: [
                 Text(
                   isAnytimeMock
-                      ? 'DEDICATION TEST AVAILABLE'
+                      ? 'CONSISTENCY LEAGUE TEST AVAILABLE'
                       : isLive
                           ? 'TEST IS LIVE'
                           : 'UPCOMING TEST',

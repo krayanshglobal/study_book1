@@ -125,7 +125,8 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                   decoration: const InputDecoration(labelText: 'Type'),
                   items: const [
                     DropdownMenuItem(
-                        value: 'dedication', child: Text('Dedication Test')),
+                        value: 'dedication',
+                        child: Text('Consistency League Test')),
                     DropdownMenuItem(value: 'final', child: Text('Final Test')),
                   ],
                   onChanged: (v) =>
@@ -156,7 +157,7 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                   TextField(
                       controller: startDateCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'Dedication Date (YYYY-MM-DD)')),
+                          labelText: 'League Test Date (YYYY-MM-DD)')),
                   const SizedBox(height: 8),
                   Container(
                     width: double.infinity,
@@ -166,7 +167,7 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      'This daily test counts toward the monthly Dedication challenge. Students must answer at least 50% of its questions.',
+                      'This daily test counts toward the Consistency League. Students must attempt at least 50% of its questions.',
                       style: GoogleFonts.inter(
                           fontSize: 12, color: AppColors.slate600),
                     ),
@@ -217,7 +218,7 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                 }
                 if (testType == 'dedication' &&
                     startDateCtrl.text.trim().isEmpty) {
-                  showToast(context, 'Dedication Test date is required',
+                  showToast(context, 'Consistency League test date is required',
                       isError: true);
                   return;
                 }
@@ -311,7 +312,7 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                                   ),
                                   child: Text(
                                       t.testType == 'dedication'
-                                          ? 'DEDICATION TEST'
+                                          ? 'CONSISTENCY LEAGUE'
                                           : 'FINAL TEST',
                                       style: GoogleFonts.inter(
                                           fontSize: 10,

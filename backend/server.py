@@ -39,15 +39,15 @@ async def _question_lifecycle_loop():
 
 
 async def _dedication_lifecycle_loop():
-    """Evaluate elapsed Dedication Test days even when students are offline."""
+    """Evaluate elapsed Consistency League days even when students are offline."""
     from dedication_service import evaluate_all_active_participations
     while True:
         try:
             processed = await evaluate_all_active_participations(db)
             if processed:
-                logger.info("Evaluated %s active Dedication participation cycles", processed)
+                logger.info("Evaluated %s active Consistency League cycles", processed)
         except Exception as exc:
-            logger.error("Dedication lifecycle processing failed: %s", exc, exc_info=True)
+            logger.error("Consistency League lifecycle processing failed: %s", exc, exc_info=True)
         await asyncio.sleep(300)
 
 # ─────────────────────────────────────────

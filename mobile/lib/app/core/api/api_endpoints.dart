@@ -36,13 +36,14 @@ class ApiEndpoints {
   static String testLeaderboard(String id) => '/api/tests/$id/leaderboard';
   static String testAttempts(String id) => '/api/tests/$id/attempts';
 
-  // Monthly Dedication Test challenge
-  static const String dedicationStatus = '/api/dedication/status';
-  static const String dedicationJoin = '/api/dedication/join';
-  static const String dedicationHistory = '/api/dedication/history';
-  static const String adminDedicationPolls = '/api/admin/dedication/polls';
+  // Monthly Consistency League (legacy dedication endpoints remain on backend)
+  static const String dedicationStatus = '/api/consistency-league/status';
+  static const String dedicationJoin = '/api/consistency-league/join';
+  static const String dedicationHistory = '/api/consistency-league/history';
+  static const String adminDedicationPolls =
+      '/api/admin/consistency-league/challenges';
   static const String adminDedicationEvaluate =
-      '/api/admin/dedication/evaluate';
+      '/api/admin/consistency-league/evaluate';
 
   // Videos
   static const String videos = '/api/videos';

@@ -1,4 +1,4 @@
-"""Backend-owned lifecycle for the monthly Dedication Test challenge.
+"""Backend-owned lifecycle for the monthly Consistency League challenge.
 
 All calendar decisions use the server clock in Asia/Kolkata.  Clients never
 send attendance dates, eligibility flags, streaks, or percentages.
@@ -95,7 +95,7 @@ async def ensure_month_poll(db, for_date: Optional[date] = None) -> dict:
     now_value = utc_now().isoformat()
     document = {
         "month_key": month_key,
-        "title": "Monthly Dedication Challenge",
+        "title": "Monthly Consistency League",
         "description": "Attempt at least 50% of every available day's questions for one month.",
         "class_levels": ["8", "9", "10"],
         "registration_start_date": start.isoformat(),
@@ -111,6 +111,20 @@ async def ensure_month_poll(db, for_date: Optional[date] = None) -> dict:
     except DuplicateKeyError:
         # Another API worker created the same monthly poll first.
         pass
+    # Rename only the former generated defaults. Admin-authored titles remain
+    # untouched so existing custom monthly challenge names are preserved.
+    await db.dedication_polls.update_one(
+        {
+            "month_key": month_key,
+            "title": {"$in": ["Monthly Dedication Challenge", "Monthly Dedication Test"]},
+        },
+        {
+            "$set": {
+                "title": "Monthly Consistency League",
+                "updated_at": now_value,
+            }
+        },
+    )
     return await db.dedication_polls.find_one({"month_key": month_key})
 
 
@@ -186,6 +200,14 @@ async def snapshot_day(db, participation: dict, user: dict, day: date) -> dict:
         attempts = [attempt async for attempt in cursor]
 
     attempted = min(total_available, _answered_question_count(attempts))
+    completed_test_ids = [
+        str(attempt.get("test_id"))
+        for attempt in attempts
+        if attempt.get("submitted") is True
+    ]
+    pending_test_ids = [
+        test_id for test_id in test_ids if test_id not in completed_test_ids
+    ]
     required = math.ceil(total_available * 0.5) if total_available else 0
     attended = bool(attempts)
     completed = total_available == 0 or attempted >= required
@@ -205,6 +227,8 @@ async def snapshot_day(db, participation: dict, user: dict, day: date) -> dict:
         "poll_id": str(participation.get("poll_id") or ""),
         "class_level": str(user.get("class_level") or ""),
         "test_ids": test_ids,
+        "completed_test_ids": completed_test_ids,
+        "pending_test_ids": pending_test_ids,
         "test_available": total_available > 0,
         "total_available_questions": total_available,
         "minimum_required_questions": required,
@@ -323,7 +347,12 @@ async def evaluate_participation(
         "dedication_percentage": dedication_percentage,
         "total_attempted_questions": total_attempted,
         "total_available_questions": total_available,
-        "consecutive_participation_days": completed_days,
+        # A disqualified cycle has no current streak. Keep the number of
+        # successful days separately for history and admin reporting.
+        "consecutive_participation_days": (
+            0 if participation.get("status") == STATUS_DISQUALIFIED else completed_days
+        ),
+        "completed_participation_days": completed_days,
         "missed_dates": missed_dates,
         "updated_at": server_now.astimezone(timezone.utc).isoformat(),
     }
@@ -358,15 +387,15 @@ async def evaluate_all_active_participations(db, now: Optional[datetime] = None)
 
 
 async def require_active_participation_for_test(db, user: dict, test: dict) -> Optional[dict]:
-    """Validate a dated Dedication Test against server-side participation."""
+    """Validate a dated Consistency League test against server-side participation."""
     if not is_dedication_test(test) or not test.get("dedication_date"):
         return None  # Backward compatibility for legacy anytime mock tests.
     today = ist_now().date().isoformat()
     if test["dedication_date"] != today:
-        raise PermissionError("This Dedication Test is available only on its scheduled day")
+        raise PermissionError("This Consistency League test is available only on its scheduled day")
     participation = await evaluate_user_participations(db, user)
     if not participation or participation.get("status") != STATUS_ACTIVE:
-        raise PermissionError("Join the active Dedication poll before attempting today's test")
+        raise PermissionError("Join the active Consistency League before attempting today's test")
     return participation
 
 

@@ -102,11 +102,19 @@ export default function ManageTests() {
   const [dedicationPolls, setDedicationPolls] = useState([]);
   const [pollsLoading, setPollsLoading] = useState(false);
   const [pollMonth, setPollMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [pollEdit, setPollEdit] = useState(null);
+  const [participantsPoll, setParticipantsPoll] = useState(null);
+  const [participants, setParticipants] = useState([]);
+  const [participantsLoading, setParticipantsLoading] = useState(false);
+  const [participantSearch, setParticipantSearch] = useState("");
+  const [studentSearch, setStudentSearch] = useState("");
+  const [studentResults, setStudentResults] = useState([]);
+  const [participantEdit, setParticipantEdit] = useState(null);
 
   const loadDedicationPolls = useCallback(async () => {
     setPollsLoading(true);
     try {
-      const response = await api.get("/api/admin/dedication/polls");
+      const response = await api.get("/api/admin/consistency-league/challenges");
       setDedicationPolls(response.data.items || []);
     } catch (err) {
       toast.error(formatApiError(err));
@@ -117,23 +125,114 @@ export default function ManageTests() {
 
   const toggleCurrentPoll = async (poll) => {
     try {
-      await api.put(`/api/admin/dedication/polls/${poll._id}`, { is_active: !poll.is_active });
-      toast.success(!poll.is_active ? "Monthly Dedication poll opened" : "Monthly Dedication poll closed");
+      await api.put(`/api/admin/consistency-league/challenges/${poll._id}`, { is_active: !poll.is_active });
+      toast.success(!poll.is_active ? "Consistency League activated" : "Consistency League deactivated");
       loadDedicationPolls();
     } catch (err) { toast.error(formatApiError(err)); }
   };
 
   const evaluateDedication = async () => {
     try {
-      const response = await api.post("/api/admin/dedication/evaluate");
+      const response = await api.post("/api/admin/consistency-league/evaluate");
       toast.success(`Evaluated ${response.data.processed || 0} active participation cycle(s)`);
     } catch (err) { toast.error(formatApiError(err)); }
   };
 
   const createDedicationPoll = async () => {
     try {
-      await api.post("/api/admin/dedication/polls", { month_key: pollMonth });
-      toast.success(`Dedication poll created for ${pollMonth}`);
+      await api.post("/api/admin/consistency-league/challenges", { month_key: pollMonth });
+      toast.success(`Consistency League created for ${pollMonth}`);
+      loadDedicationPolls();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+
+  const savePollEdit = async () => {
+    if (!pollEdit) return;
+    try {
+      await api.put(`/api/admin/consistency-league/challenges/${pollEdit._id}`, {
+        title: pollEdit.title,
+        description: pollEdit.description,
+        class_levels: pollEdit.class_levels,
+        is_active: pollEdit.is_active,
+      });
+      toast.success("Challenge updated");
+      setPollEdit(null);
+      loadDedicationPolls();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+
+  const deletePoll = async (poll) => {
+    if (!window.confirm(`Delete ${poll.title || poll.month_key} and all of its participation records?`)) return;
+    try {
+      await api.delete(`/api/admin/consistency-league/challenges/${poll._id}`);
+      toast.success("Challenge deleted");
+      if (participantsPoll?._id === poll._id) setParticipantsPoll(null);
+      loadDedicationPolls();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+
+  const loadParticipants = useCallback(async (poll, search = "") => {
+    if (!poll?._id) return;
+    setParticipantsLoading(true);
+    try {
+      const response = await api.get(`/api/admin/consistency-league/challenges/${poll._id}/participants`, {
+        params: search ? { search } : undefined,
+      });
+      setParticipants(response.data.items || []);
+    } catch (err) { toast.error(formatApiError(err)); }
+    finally { setParticipantsLoading(false); }
+  }, []);
+
+  const openParticipants = (poll) => {
+    setParticipantsPoll(poll);
+    setParticipantSearch("");
+    setStudentSearch("");
+    setStudentResults([]);
+    loadParticipants(poll);
+  };
+
+  const searchStudents = async () => {
+    try {
+      const response = await api.get("/api/admin/users", {
+        params: { role: "student", search: studentSearch, limit: 30 },
+      });
+      setStudentResults(response.data.items || []);
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+
+  const addParticipant = async (student) => {
+    try {
+      await api.post(`/api/admin/consistency-league/challenges/${participantsPoll._id}/participants`, {
+        user_id: student._id,
+      });
+      toast.success(`${student.name || "Student"} added`);
+      loadParticipants(participantsPoll, participantSearch);
+      loadDedicationPolls();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+
+  const saveParticipantEdit = async () => {
+    if (!participantEdit) return;
+    try {
+      await api.put(`/api/admin/consistency-league/participants/${participantEdit._id}`, {
+        status: participantEdit.status,
+        join_date: participantEdit.join_date,
+        disqualification_reason: participantEdit.disqualification_reason || undefined,
+      });
+      toast.success("Participant updated");
+      setParticipantEdit(null);
+      loadParticipants(participantsPoll, participantSearch);
+      loadDedicationPolls();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+
+  const removeParticipant = async (participant) => {
+    const name = participant.student?.name || participant.student?.email || "this student";
+    if (!window.confirm(`Remove ${name} from this challenge?`)) return;
+    try {
+      await api.delete(`/api/admin/consistency-league/participants/${participant._id}`);
+      toast.success("Participant removed");
+      loadParticipants(participantsPoll, participantSearch);
       loadDedicationPolls();
     } catch (err) { toast.error(formatApiError(err)); }
   };
@@ -290,7 +389,7 @@ export default function ManageTests() {
         if (!editing && start < new Date()) { toast.error("Start date and time cannot be in the past"); return; }
         if (new Date(`${payload.end_date}T${payload.end_time}:00+05:30`) <= start) { toast.error("End date and time must be after the start"); return; }
       } else {
-        if (!payload.dedication_date) { toast.error("Dedication Tests require a test date"); return; }
+        if (!payload.dedication_date) { toast.error("Consistency League tests require a test date"); return; }
         payload.test_type = "dedication";
         delete payload.scheduled_date;
         delete payload.start_date;
@@ -374,9 +473,9 @@ export default function ManageTests() {
 
   const classesList = [
     { id: "all", label: "All Classes", desc: "View and manage tests across all grade levels", tone: "bg-purple-50 text-[#7C3AED] border-purple-200" },
-    { id: "8", label: "Class 8", desc: "Grade 8 Dedication & Final Tests", tone: "bg-blue-50 text-[#2563EB] border-blue-200" },
-    { id: "9", label: "Class 9", desc: "Grade 9 Dedication & Final Tests", tone: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-    { id: "10", label: "Class 10", desc: "Grade 10 Dedication & Final Tests", tone: "bg-amber-50 text-amber-700 border-amber-200" },
+    { id: "8", label: "Class 8", desc: "Grade 8 Consistency League & Final Tests", tone: "bg-blue-50 text-[#2563EB] border-blue-200" },
+    { id: "9", label: "Class 9", desc: "Grade 9 Consistency League & Final Tests", tone: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+    { id: "10", label: "Class 10", desc: "Grade 10 Consistency League & Final Tests", tone: "bg-amber-50 text-amber-700 border-amber-200" },
   ];
 
   return (
@@ -457,7 +556,7 @@ export default function ManageTests() {
                     <div><Label>Type</Label>
                       <Select value={form.test_type} onValueChange={(v) => setF("test_type", v)}>
                         <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
-                        <SelectContent><SelectItem value="dedication">Dedication Test</SelectItem><SelectItem value="final">Final</SelectItem></SelectContent>
+                        <SelectContent><SelectItem value="dedication">Consistency League Test</SelectItem><SelectItem value="final">Final</SelectItem></SelectContent>
                       </Select>
                     </div>
                   </div>
@@ -471,10 +570,10 @@ export default function ManageTests() {
                       <div><Label>End time (IST)</Label><Input type="time" value={form.end_time || ""} onChange={(e) => setF("end_time", e.target.value)} className="mt-1" /></div>
                     </>}
                     {form.test_type === "dedication" && (
-                      <div><Label>Dedication test date</Label><Input type="date" min={editing ? undefined : today} value={form.dedication_date || ""} onChange={(e) => setF("dedication_date", e.target.value)} className="mt-1" /></div>
+                      <div><Label>Consistency League test date</Label><Input type="date" min={editing ? undefined : today} value={form.dedication_date || ""} onChange={(e) => setF("dedication_date", e.target.value)} className="mt-1" /></div>
                     )}
                   </div>
-                  {form.test_type === "dedication" && <p className="text-xs text-[#64748B]">This daily test counts toward the monthly Dedication poll. Students must answer at least 50% of its available questions.</p>}
+                  {form.test_type === "dedication" && <p className="text-xs text-[#64748B]">This daily test counts toward the Consistency League. Students must attempt at least 50% of its available questions.</p>}
                   <div className="grid grid-cols-3 gap-3">
                     <div><Label>Duration (min)</Label><Input type="number" value={form.duration_minutes} onChange={(e) => setF("duration_minutes", parseInt(e.target.value))} className="mt-1" /></div>
                     <div className="flex items-end gap-2"><Switch checked={form.negative_marking} onCheckedChange={(v) => setF("negative_marking", v)} id="neg" /><Label htmlFor="neg">Negative marking</Label></div>
@@ -793,34 +892,104 @@ export default function ManageTests() {
       <Card className="mt-6 rounded-2xl border-purple-200 bg-gradient-to-r from-amber-50 via-purple-50 to-blue-50 p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7C3AED]">Monthly participation poll</div>
-            <h2 className="mt-1 font-serif text-2xl font-semibold text-[#0F1B4C]">Dedication Test</h2>
-            <p className="mt-1 text-sm text-[#64748B]">Registration runs from the 1st to the 10th. Daily eligibility is evaluated automatically by the backend.</p>
+            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7C3AED]">Monthly participation challenge</div>
+            <h2 className="mt-1 font-serif text-2xl font-semibold text-[#0F1B4C]">Consistency League</h2>
+            <p className="mt-1 text-sm text-[#64748B]">Manage challenges, participants, attendance, streaks and completion.</p>
           </div>
           <div className="flex items-center gap-2">
             <Input type="month" value={pollMonth} onChange={(event) => setPollMonth(event.target.value)} className="w-40 bg-white" />
             <Button variant="outline" className="rounded-full" onClick={createDedicationPoll}>Create month</Button>
             <Button variant="outline" className="rounded-full" onClick={evaluateDedication}>Evaluate now</Button>
-            {dedicationPolls[0] && (
-              <Button className="rounded-full bg-[#7C3AED] hover:bg-[#6D28D9]" onClick={() => toggleCurrentPoll(dedicationPolls[0])}>
-                {dedicationPolls[0].is_active ? "Close current poll" : "Open current poll"}
-              </Button>
-            )}
           </div>
         </div>
         <div className="mt-3 text-xs text-[#64748B]">
-          {pollsLoading ? "Loading monthly poll…" : dedicationPolls[0] ? `${dedicationPolls[0].month_key} · ${dedicationPolls[0].is_active ? "Active" : "Closed"} · registration ${dedicationPolls[0].registration_start_date} to ${dedicationPolls[0].registration_end_date}` : "No monthly poll found."}
+          {pollsLoading ? "Loading monthly challenge…" : dedicationPolls[0] ? `${dedicationPolls[0].month_key} · ${dedicationPolls[0].is_active ? "Active" : "Inactive"} · registration ${dedicationPolls[0].registration_start_date} to ${dedicationPolls[0].registration_end_date}` : "No monthly challenge found."}
         </div>
         {dedicationPolls.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-4 grid gap-3 lg:grid-cols-2">
             {dedicationPolls.slice(0, 6).map((poll) => (
-              <button key={poll._id} type="button" onClick={() => toggleCurrentPoll(poll)} className="rounded-full border border-purple-200 bg-white px-3 py-1 text-xs text-[#0F1B4C] hover:border-[#7C3AED]">
-                {poll.month_key}: {poll.is_active ? "Active" : "Closed"}
-              </button>
+              <div key={poll._id} className="rounded-xl border border-purple-100 bg-white p-4 shadow-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div><div className="font-semibold text-[#0F1B4C]">{poll.title || "Consistency League"}</div><div className="mt-1 text-xs text-[#64748B]">{poll.month_key} · Classes {(poll.class_levels || []).join(", ")}</div></div>
+                  <Badge className={poll.is_active ? "bg-emerald-600" : "bg-slate-400"}>{poll.is_active ? "ACTIVE" : "INACTIVE"}</Badge>
+                </div>
+                <p className="mt-2 line-clamp-2 text-xs text-[#64748B]">{poll.description}</p>
+                <div className="mt-3 grid grid-cols-4 gap-2 text-center text-xs">
+                  <div className="rounded-lg bg-slate-50 p-2"><div className="font-bold text-[#0F1B4C]">{poll.participant_counts?.total || 0}</div><div className="text-[#64748B]">Total</div></div>
+                  <div className="rounded-lg bg-blue-50 p-2"><div className="font-bold text-blue-700">{poll.participant_counts?.active || 0}</div><div className="text-[#64748B]">Active</div></div>
+                  <div className="rounded-lg bg-emerald-50 p-2"><div className="font-bold text-emerald-700">{poll.participant_counts?.completed || 0}</div><div className="text-[#64748B]">Done</div></div>
+                  <div className="rounded-lg bg-amber-50 p-2"><div className="font-bold text-amber-700">{poll.participant_counts?.streak_broken || 0}</div><div className="text-[#64748B]">Broken</div></div>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => openParticipants(poll)}>Participants</Button>
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => setPollEdit({ ...poll, class_levels: [...(poll.class_levels || [])] })}><Pencil size={13} className="mr-1" /> Edit</Button>
+                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => toggleCurrentPoll(poll)}>{poll.is_active ? "Deactivate" : "Activate"}</Button>
+                  <Button size="sm" variant="ghost" className="rounded-full text-red-600" onClick={() => deletePoll(poll)}><Trash2 size={13} className="mr-1" /> Delete</Button>
+                </div>
+              </div>
             ))}
           </div>
         )}
       </Card>
+
+      <Dialog open={!!pollEdit} onOpenChange={(value) => { if (!value) setPollEdit(null); }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader><DialogTitle className="font-serif">Edit Consistency League</DialogTitle></DialogHeader>
+          {pollEdit && <div className="space-y-4">
+            <div><Label>Challenge title</Label><Input className="mt-1" value={pollEdit.title || ""} onChange={(event) => setPollEdit((value) => ({ ...value, title: event.target.value }))} /></div>
+            <div><Label>Description</Label><Textarea className="mt-1" value={pollEdit.description || ""} onChange={(event) => setPollEdit((value) => ({ ...value, description: event.target.value }))} /></div>
+            <div>
+              <Label>Eligible classes</Label>
+              <div className="mt-2 flex gap-4">
+                {["8", "9", "10"].map((classLevel) => <label key={classLevel} className="flex items-center gap-2 text-sm"><Checkbox checked={(pollEdit.class_levels || []).includes(classLevel)} onCheckedChange={(checked) => setPollEdit((value) => ({ ...value, class_levels: checked ? [...value.class_levels, classLevel] : value.class_levels.filter((item) => item !== classLevel) }))} /> Class {classLevel}</label>)}
+              </div>
+            </div>
+            <label className="flex items-center gap-2"><Switch checked={!!pollEdit.is_active} onCheckedChange={(checked) => setPollEdit((value) => ({ ...value, is_active: checked }))} /><span className="text-sm">Challenge active</span></label>
+            <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setPollEdit(null)}>Cancel</Button><Button className="bg-[#7C3AED]" onClick={savePollEdit}>Save challenge</Button></div>
+          </div>}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!participantsPoll} onOpenChange={(value) => { if (!value) setParticipantsPoll(null); }}>
+        <DialogContent className="max-w-5xl max-h-[88vh] overflow-y-auto">
+          <DialogHeader><DialogTitle className="font-serif">Participants — {participantsPoll?.title || "Consistency League"}</DialogTitle></DialogHeader>
+          <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+            <div>
+              <div className="mb-3 flex gap-2"><Input value={participantSearch} onChange={(event) => setParticipantSearch(event.target.value)} placeholder="Search enrolled students" /><Button variant="outline" onClick={() => loadParticipants(participantsPoll, participantSearch)}><Search size={15} /></Button></div>
+              {participantsLoading ? <div className="py-10 text-center text-[#64748B]">Loading participants…</div> : participants.length === 0 ? <div className="rounded-xl border border-dashed p-8 text-center text-sm text-[#64748B]">No participating students.</div> : <div className="space-y-3">
+                {participants.map((participant) => <div key={participant._id} className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div><div className="font-semibold text-[#0F1B4C]">{participant.student?.name || "Unknown student"}</div><div className="text-xs text-[#64748B]">{participant.student?.email} · {participant.student?.student_id || "No student ID"} · Class {participant.class_level}</div></div>
+                    <Badge className={participant.status === "active" ? "bg-blue-600" : participant.status === "completed" ? "bg-emerald-600" : "bg-amber-600"}>{participant.status_label || participant.status}</Badge>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="text-[#64748B]">Participation</span><div className="font-bold">{participant.dedication_percentage || 0}%</div></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="text-[#64748B]">Streak</span><div className="font-bold">{participant.consecutive_participation_days || 0} days</div></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="text-[#64748B]">Attempted</span><div className="font-bold">{participant.total_attempted_questions || 0}/{participant.total_available_questions || 0}</div></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="text-[#64748B]">Cycle</span><div className="font-bold">{participant.join_date}</div></div>
+                  </div>
+                  <details className="mt-3 text-xs"><summary className="cursor-pointer font-semibold text-[#7C3AED]">Attendance history ({participant.daily_history?.length || 0})</summary><div className="mt-2 max-h-36 overflow-auto rounded-lg bg-slate-50 p-2">{(participant.daily_history || []).map((day) => <div key={day.date} className="flex justify-between border-b border-white py-1"><span>{day.date}</span><span>{day.status} · {day.attempted_questions || 0}/{day.total_available_questions || 0}</span></div>)}</div></details>
+                  <div className="mt-3 flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setParticipantEdit({ ...participant })}><Pencil size={13} className="mr-1" /> Edit</Button><Button size="sm" variant="ghost" className="text-red-600" onClick={() => removeParticipant(participant)}><Trash2 size={13} className="mr-1" /> Remove</Button></div>
+                </div>)}
+              </div>}
+            </div>
+            <div className="rounded-xl border border-purple-100 bg-purple-50/50 p-4">
+              <div className="font-semibold text-[#0F1B4C]">Add student</div><p className="mt-1 text-xs text-[#64748B]">A student can have only one active challenge.</p>
+              <div className="mt-3 flex gap-2"><Input value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Name, email or ID" /><Button size="icon" variant="outline" onClick={searchStudents}><Search size={15} /></Button></div>
+              <div className="mt-3 max-h-80 space-y-2 overflow-auto">{studentResults.map((student) => <div key={student._id} className="rounded-lg border bg-white p-3"><div className="text-sm font-semibold text-[#0F1B4C]">{student.name}</div><div className="text-xs text-[#64748B]">{student.email} · Class {student.class_level}</div><Button size="sm" className="mt-2 w-full bg-[#7C3AED]" onClick={() => addParticipant(student)}>Add participant</Button></div>)}</div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!participantEdit} onOpenChange={(value) => { if (!value) setParticipantEdit(null); }}>
+        <DialogContent className="max-w-md"><DialogHeader><DialogTitle className="font-serif">Edit participant</DialogTitle></DialogHeader>{participantEdit && <div className="space-y-4">
+          <div><Label>Status</Label><Select value={participantEdit.status} onValueChange={(status) => setParticipantEdit((value) => ({ ...value, status }))}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">Participating</SelectItem><SelectItem value="disqualified">Streak Broken</SelectItem><SelectItem value="completed">Completed</SelectItem></SelectContent></Select></div>
+          <div><Label>Joining date (Asia/Kolkata)</Label><Input className="mt-1" type="date" value={participantEdit.join_date || ""} onChange={(event) => setParticipantEdit((value) => ({ ...value, join_date: event.target.value }))} /></div>
+          {participantEdit.status === "disqualified" && <div><Label>Reason</Label><Textarea className="mt-1" value={participantEdit.disqualification_reason || ""} onChange={(event) => setParticipantEdit((value) => ({ ...value, disqualification_reason: event.target.value }))} /></div>}
+          <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setParticipantEdit(null)}>Cancel</Button><Button className="bg-[#7C3AED]" onClick={saveParticipantEdit}>Save participant</Button></div>
+        </div>}</DialogContent>
+      </Dialog>
 
       <div className="mt-6 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
         <Select value={premiumFilter} onValueChange={setPremiumFilter}><SelectTrigger className="w-40 bg-white"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All access</SelectItem><SelectItem value="free">Free</SelectItem><SelectItem value="premium">Premium</SelectItem></SelectContent></Select>
@@ -837,7 +1006,7 @@ export default function ManageTests() {
             <div className="flex items-start justify-between">
               <div>
                 <div className="flex items-center gap-2">
-                  <Badge className={t.test_type === "final" ? "bg-[#7C3AED]" : "bg-slate-200 text-[#0F1B4C]"}>{t.test_type === "final" ? "FINAL" : "DEDICATION"}</Badge>
+                  <Badge className={t.test_type === "final" ? "bg-[#7C3AED]" : "bg-slate-200 text-[#0F1B4C]"}>{t.test_type === "final" ? "FINAL" : "CONSISTENCY LEAGUE"}</Badge>
                   {t.is_published ? <Badge className="bg-green-600">PUBLISHED</Badge> : <Badge variant="outline">DRAFT</Badge>}
                   <Badge className={t.premium_only ? "bg-amber-500" : "bg-emerald-600"}>{t.premium_only ? "PREMIUM" : "FREE"}</Badge>
                 </div>

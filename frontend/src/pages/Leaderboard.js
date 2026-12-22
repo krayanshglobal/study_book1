@@ -337,7 +337,7 @@ export default function Leaderboard() {
                       <h3 className="font-serif text-xl text-[#0F1B4C] font-semibold">Overall (Cumulative Points)</h3>
                       <Badge className="bg-amber-600 text-white text-[10px]">ALL TESTS</Badge>
                     </div>
-                    <p className="text-xs text-[#64748B] mt-1">Total points accumulated across Dedication and Final Tests.</p>
+                    <p className="text-xs text-[#64748B] mt-1">Total points accumulated across Consistency League and Final Tests.</p>
                   </div>
                 </div>
                 <ArrowRight size={20} className="text-amber-600 group-hover:translate-x-1 transition-transform shrink-0" />
@@ -366,7 +366,7 @@ export default function Leaderboard() {
                         <div className="flex items-center gap-2 flex-wrap">
                           <h4 className="font-serif text-lg text-[#0F1B4C] font-semibold group-hover:text-[#7C3AED] transition-colors">{t.title}</h4>
                           <Badge variant="outline" className={t.test_type === "final" ? "border-amber-300 text-amber-700 bg-amber-50 text-[10px]" : "text-purple-700 border-purple-200 text-[10px]"}>
-                            {t.test_type === "final" ? "FINAL EXAM" : "DEDICATION TEST"}
+                            {t.test_type === "final" ? "FINAL EXAM" : "CONSISTENCY LEAGUE"}
                           </Badge>
                         </div>
                         <p className="text-xs text-[#64748B] mt-0.5">

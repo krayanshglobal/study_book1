@@ -103,7 +103,7 @@ export default function AdminDashboard() {
                 <ClipboardList size={20} />
               </div>
               <div className="min-w-0">
-                <h2 className="font-serif text-base text-[#0F1B4C] font-semibold truncate">Dedication &amp; Final Tests</h2>
+                <h2 className="font-serif text-base text-[#0F1B4C] font-semibold truncate">Consistency League &amp; Final Tests</h2>
                 <p className="text-[11px] text-[#64748B] truncate">Schedule &amp; test LBs</p>
               </div>
             </div>
@@ -237,7 +237,7 @@ export default function AdminDashboard() {
           <div className="mt-4 space-y-2">
             <RouterLink to="/leaderboard" className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 border border-slate-100" data-testid="qa-leaderboard"><Trophy className="text-amber-500" size={16} /> View &amp; manage Leaderboard rankings</RouterLink>
             <RouterLink to="/admin/questions" className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 border border-slate-100" data-testid="qa-add-question"><Plus className="text-[#2563EB]" size={16} /> Add a new question to the bank</RouterLink>
-            <RouterLink to="/admin/tests" className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 border border-slate-100" data-testid="qa-create-test"><Calendar className="text-[#7C3AED]" size={16} /> Schedule a Dedication Test</RouterLink>
+            <RouterLink to="/admin/tests" className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 border border-slate-100" data-testid="qa-create-test"><Calendar className="text-[#7C3AED]" size={16} /> Schedule a Consistency League Test</RouterLink>
             <RouterLink to="/admin/videos" className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 border border-slate-100" data-testid="qa-add-video"><Film className="text-[#2563EB]" size={16} /> Publish a new video lesson</RouterLink>
             <RouterLink to="/admin/flashcards" className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 border border-slate-100" data-testid="qa-add-flashcards"><Layers className="text-[#7C3AED]" size={16} /> Manage flashcards</RouterLink>
             <RouterLink to="/admin/plans" className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 border border-slate-100" data-testid="qa-add-plan"><Gem className="text-[#7C3AED]" size={16} /> Create a premium plan</RouterLink>

@@ -319,7 +319,7 @@ class _MyAnalyticsScreenState extends ConsumerState<MyAnalyticsScreen>
                                     label: 'Performance Percentile Comparison'),
                                 SizedBox(height: 10),
                                 _FeatureBulletItem(
-                                    label: 'Dedication Test Score Trend'),
+                                    label: 'Consistency League Score Trend'),
                                 SizedBox(height: 10),
                                 _FeatureBulletItem(
                                     label:

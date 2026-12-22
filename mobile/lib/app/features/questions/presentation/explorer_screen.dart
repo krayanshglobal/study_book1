@@ -381,7 +381,7 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
       case 'video lessons':
         return 'No video lessons available for this topic.';
       case 'dedication tests':
-        return 'No Dedication Tests published for this subject.';
+        return 'No Consistency League tests published for this subject.';
       case 'doubts':
         return 'No doubts posted yet. Be the first to ask!';
       default:

@@ -179,7 +179,7 @@ class LandingScreen extends StatelessWidget {
                         children: const [
                           _FeatureCard(
                               icon: Icons.assignment_outlined,
-                              title: 'Dedication Tests',
+                              title: 'Consistency League',
                               desc:
                                   'Timed tests with auto-submit and detailed results',
                               color: AppColors.blue),

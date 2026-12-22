@@ -15,7 +15,8 @@ class AdminDashboardScreen extends ConsumerStatefulWidget {
   const AdminDashboardScreen({super.key});
 
   @override
-  ConsumerState<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
+  ConsumerState<AdminDashboardScreen> createState() =>
+      _AdminDashboardScreenState();
 }
 
 class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
@@ -144,21 +145,27 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.error_outline_rounded, size: 48, color: AppColors.error),
+                        const Icon(Icons.error_outline_rounded,
+                            size: 48, color: AppColors.error),
                         const SizedBox(height: 12),
                         Text(
                           _errorMsg!,
-                          style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.navy),
+                          style: GoogleFonts.inter(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.navy),
                         ),
                         const SizedBox(height: 16),
                         ElevatedButton.icon(
-                          onPressed: () => _loadStats(activeClass, isInitial: true),
+                          onPressed: () =>
+                              _loadStats(activeClass, isInitial: true),
                           icon: const Icon(Icons.refresh_rounded),
                           label: const Text('Retry'),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.blue,
                             foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10)),
                           ),
                         ),
                       ],
@@ -178,7 +185,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
                                 color: AppColors.violet.withAlpha(20),
                                 borderRadius: BorderRadius.circular(6),
@@ -195,7 +203,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              isSuperAdmin ? 'SuperAdmin dashboard' : 'Admin dashboard',
+                              isSuperAdmin
+                                  ? 'SuperAdmin dashboard'
+                                  : 'Admin dashboard',
                               style: GoogleFonts.fraunces(
                                 fontSize: 24,
                                 fontWeight: FontWeight.w700,
@@ -232,7 +242,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                             ),
                             const _QuickAccessCard(
                               icon: Icons.assignment_outlined,
-                              title: 'Dedication & Final Tests',
+                              title: 'Consistency League & Final Tests',
                               subtitle: 'Schedule & test LBs',
                               route: '/admin/tests',
                               iconColor: AppColors.violet,
@@ -247,7 +257,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                             _QuickAccessCard(
                               icon: Icons.share_outlined,
                               title: 'Top Referrals',
-                              subtitle: (_stats['highest_referrals'] != null && (_stats['highest_referrals'] as int) > 0)
+                              subtitle: (_stats['highest_referrals'] != null &&
+                                      (_stats['highest_referrals'] as int) > 0)
                                   ? 'Highest: ${_stats['highest_referrals']} referrals'
                                   : 'Highest student rank',
                               route: '/admin/users',
@@ -284,16 +295,21 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                                         style: GoogleFonts.inter(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
-                                          color: isSel ? Colors.white : AppColors.slate700,
+                                          color: isSel
+                                              ? Colors.white
+                                              : AppColors.slate700,
                                         ),
                                       ),
                                       selected: isSel,
                                       selectedColor: AppColors.navy,
                                       backgroundColor: AppColors.slate100,
                                       side: BorderSide(
-                                        color: isSel ? AppColors.navy : AppColors.slate200,
+                                        color: isSel
+                                            ? AppColors.navy
+                                            : AppColors.slate200,
                                       ),
-                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 8),
                                       onSelected: (_) => _onClassSelected(lvl),
                                     ),
                                   );
@@ -306,7 +322,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
 
                         // PENDING CLASS REQUEST BANNER
                         Builder(builder: (context) {
-                          final reqCount = _stats['class_requests'] as int? ?? 0;
+                          final reqCount =
+                              _stats['class_requests'] as int? ?? 0;
                           return Container(
                             width: double.infinity,
                             padding: const EdgeInsets.all(16),
@@ -320,7 +337,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                                 end: Alignment.bottomRight,
                               ),
                               borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: AppColors.violet.withAlpha(60)),
+                              border: Border.all(
+                                  color: AppColors.violet.withAlpha(60)),
                             ),
                             child: Row(
                               children: [
@@ -339,7 +357,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         'Class $activeClass: $reqCount pending Class Switch Requests',
@@ -362,9 +381,11 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                                 ),
                                 const SizedBox(width: 8),
                                 GestureDetector(
-                                  onTap: () => context.push('/admin/class-requests'),
+                                  onTap: () =>
+                                      context.push('/admin/class-requests'),
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
                                     decoration: BoxDecoration(
                                       color: AppColors.violet,
                                       borderRadius: BorderRadius.circular(8),
@@ -381,7 +402,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                                           ),
                                         ),
                                         const SizedBox(width: 2),
-                                        const Icon(Icons.arrow_forward_rounded, size: 12, color: Colors.white),
+                                        const Icon(Icons.arrow_forward_rounded,
+                                            size: 12, color: Colors.white),
                                       ],
                                     ),
                                   ),
@@ -394,7 +416,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
 
                         // MAIN STATISTICS GRID (2-Column Grid)
                         FadeTransition(
-                          opacity: _fadeAnimation ?? const AlwaysStoppedAnimation(1.0),
+                          opacity: _fadeAnimation ??
+                              const AlwaysStoppedAnimation(1.0),
                           child: GridView.count(
                             crossAxisCount: 2,
                             shrinkWrap: true,
@@ -406,7 +429,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                               _StatTile(
                                 icon: Icons.emoji_events_outlined,
                                 category: 'CLASS $activeClass · LEADERBOARD',
-                                val: _stats.containsKey('leaderboard') ? '${_stats['leaderboard']}' : '—',
+                                val: _stats.containsKey('leaderboard')
+                                    ? '${_stats['leaderboard']}'
+                                    : '—',
                                 route: '/admin/leaderboard',
                                 color: const Color(0xFFD97706),
                                 isLoading: _cardLoading,
@@ -438,7 +463,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen>
                               _StatTile(
                                 icon: Icons.style_outlined,
                                 category: 'CLASS $activeClass · FLASHCARDS',
-                                val: _stats.containsKey('flashcards') ? '${_stats['flashcards']}' : '—',
+                                val: _stats.containsKey('flashcards')
+                                    ? '${_stats['flashcards']}'
+                                    : '—',
                                 route: '/admin/flashcards',
                                 color: AppColors.violet,
                                 isLoading: _cardLoading,
@@ -605,7 +632,8 @@ class _QuickAccessCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 2),
-                const Icon(Icons.arrow_forward_rounded, size: 12, color: AppColors.blue),
+                const Icon(Icons.arrow_forward_rounded,
+                    size: 12, color: AppColors.blue),
               ],
             ),
           ],
@@ -701,7 +729,8 @@ class _StatTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 2),
-                const Icon(Icons.arrow_forward_rounded, size: 12, color: AppColors.blue),
+                const Icon(Icons.arrow_forward_rounded,
+                    size: 12, color: AppColors.blue),
               ],
             ),
           ],
@@ -749,7 +778,8 @@ class _QuickActionRow extends StatelessWidget {
                 ),
               ),
             ),
-            const Icon(Icons.chevron_right, size: 18, color: AppColors.slate400),
+            const Icon(Icons.chevron_right,
+                size: 18, color: AppColors.slate400),
           ],
         ),
       ),

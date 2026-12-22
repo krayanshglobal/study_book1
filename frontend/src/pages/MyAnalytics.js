@@ -73,13 +73,13 @@ export default function MyAnalytics() {
   const mockData = {
     overall_accuracy: 72, total_attempts: 12,
     recent_scores: [
-      { date: "07/12", percent: 60, title: "Dedication Test 1" },
-      { date: "07/13", percent: 80, title: "Dedication Test 2" },
+      { date: "07/12", percent: 60, title: "Consistency League Test 1" },
+      { date: "07/13", percent: 80, title: "Consistency League Test 2" },
       { date: "07/15", percent: 75, title: "Final Test 1" },
     ],
     history: [
-      { test_id: "t1", title: "Dedication Test 1", score: 30, total_marks: 50, percent: 60, date: "07/12" },
-      { test_id: "t2", title: "Dedication Test 2", score: 40, total_marks: 50, percent: 80, date: "07/13" },
+      { test_id: "t1", title: "Consistency League Test 1", score: 30, total_marks: 50, percent: 60, date: "07/12" },
+      { test_id: "t2", title: "Consistency League Test 2", score: 40, total_marks: 50, percent: 80, date: "07/13" },
       { test_id: "t3", title: "Final Test 1", score: 75, total_marks: 100, percent: 75, date: "07/15" },
     ],
     strengths: [{ topic: "Algebra", accuracy: 85 }],

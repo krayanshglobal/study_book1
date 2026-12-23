@@ -40,7 +40,7 @@ function TopicSearchFilter({ value, topics, onChange }) {
   const query = value === "all" ? "" : value;
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
       <Input
         value={query}
@@ -49,7 +49,7 @@ function TopicSearchFilter({ value, topics, onChange }) {
         aria-label="Search topics or chapters"
         list="test-topic-suggestions"
         autoComplete="off"
-        className="bg-white pl-9 pr-9"
+        className="w-full min-w-0 bg-white pl-9 pr-9"
       />
       {query && (
         <button
@@ -542,50 +542,50 @@ export default function ManageTests() {
               <DialogTrigger asChild>
                 <Button onClick={openNew} data-testid="admin-add-test-btn" className="rounded-full bg-[#7C3AED] hover:bg-[#6D28D9]"><Plus size={16} className="mr-1" /> New test</Button>
               </DialogTrigger>
-          <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
+          <DialogContent className="w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] sm:max-w-4xl max-h-[calc(100vh-2rem)] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
+            <DialogHeader className="pr-8">
               <DialogTitle className="font-serif">
                 {showAddQ ? "Add questions to test" : editing ? "Edit test" : "Create test"}
               </DialogTitle>
             </DialogHeader>
-            <div className="space-y-4">
+            <div className="min-w-0 space-y-4">
               {!showAddQ && (
                 <>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div><Label>Title</Label><Input data-testid="test-title-input" value={form.title} onChange={(e) => setF("title", e.target.value)} className="mt-1" /></div>
-                    <div><Label>Type</Label>
+                  <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="min-w-0"><Label>Title</Label><Input data-testid="test-title-input" value={form.title} onChange={(e) => setF("title", e.target.value)} className="mt-1 w-full min-w-0" /></div>
+                    <div className="min-w-0"><Label>Type</Label>
                       <Select value={form.test_type} onValueChange={(v) => setF("test_type", v)}>
-                        <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
+                        <SelectTrigger className="mt-1 w-full min-w-0"><SelectValue /></SelectTrigger>
                         <SelectContent><SelectItem value="dedication">Consistency League Test</SelectItem><SelectItem value="final">Final</SelectItem></SelectContent>
                       </Select>
                     </div>
                   </div>
                   <div><Label>Description</Label><Textarea rows={2} value={form.description} onChange={(e) => setF("description", e.target.value)} /></div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <div><Label>Class</Label><Select value={form.class_level} onValueChange={(v) => setF("class_level", v)}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger><SelectContent>{["8","9","10"].map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></div>
+                  <div className={`grid min-w-0 grid-cols-1 gap-3 ${form.test_type === "final" ? "sm:grid-cols-2 xl:grid-cols-5" : "sm:grid-cols-2"}`}>
+                    <div className="min-w-0"><Label>Class</Label><Select value={form.class_level} onValueChange={(v) => setF("class_level", v)}><SelectTrigger className="mt-1 w-full min-w-0"><SelectValue /></SelectTrigger><SelectContent>{["8","9","10"].map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></div>
                     {form.test_type === "final" && <>
-                      <div><Label>Start date</Label><Input type="date" min={editing ? undefined : today} data-testid="test-date-input" value={form.start_date || ""} onChange={(e) => setF("start_date", e.target.value)} className="mt-1" /></div>
-                      <div><Label>Start time (IST)</Label><Input type="time" value={form.start_time || ""} onChange={(e) => setF("start_time", e.target.value)} className="mt-1" /></div>
-                      <div><Label>End date</Label><Input type="date" min={form.start_date || today} value={form.end_date || ""} onChange={(e) => setF("end_date", e.target.value)} className="mt-1" /></div>
-                      <div><Label>End time (IST)</Label><Input type="time" value={form.end_time || ""} onChange={(e) => setF("end_time", e.target.value)} className="mt-1" /></div>
+                      <div className="min-w-0"><Label>Start date</Label><Input type="date" min={editing ? undefined : today} data-testid="test-date-input" value={form.start_date || ""} onChange={(e) => setF("start_date", e.target.value)} className="mt-1 w-full min-w-0" /></div>
+                      <div className="min-w-0"><Label>Start time (IST)</Label><Input type="time" value={form.start_time || ""} onChange={(e) => setF("start_time", e.target.value)} className="mt-1 w-full min-w-0" /></div>
+                      <div className="min-w-0"><Label>End date</Label><Input type="date" min={form.start_date || today} value={form.end_date || ""} onChange={(e) => setF("end_date", e.target.value)} className="mt-1 w-full min-w-0" /></div>
+                      <div className="min-w-0"><Label>End time (IST)</Label><Input type="time" value={form.end_time || ""} onChange={(e) => setF("end_time", e.target.value)} className="mt-1 w-full min-w-0" /></div>
                     </>}
                     {form.test_type === "dedication" && (
-                      <div><Label>Consistency League test date</Label><Input type="date" min={editing ? undefined : today} value={form.dedication_date || ""} onChange={(e) => setF("dedication_date", e.target.value)} className="mt-1" /></div>
+                      <div className="min-w-0"><Label>Consistency League test date</Label><Input type="date" min={editing ? undefined : today} value={form.dedication_date || ""} onChange={(e) => setF("dedication_date", e.target.value)} className="mt-1 w-full min-w-0" /></div>
                     )}
                   </div>
                   {form.test_type === "dedication" && <p className="text-xs text-[#64748B]">This daily test counts toward the Consistency League. Students must attempt at least 50% of its available questions.</p>}
-                  <div className="grid grid-cols-3 gap-3">
-                    <div><Label>Duration (min)</Label><Input type="number" value={form.duration_minutes} onChange={(e) => setF("duration_minutes", parseInt(e.target.value))} className="mt-1" /></div>
-                    <div className="flex items-end gap-2"><Switch checked={form.negative_marking} onCheckedChange={(v) => setF("negative_marking", v)} id="neg" /><Label htmlFor="neg">Negative marking</Label></div>
-                    <div className="flex items-end gap-2"><Switch checked={form.premium_only} onCheckedChange={(v) => setF("premium_only", v)} id="prem" /><Label htmlFor="prem">Premium only</Label></div>
+                  <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="min-w-0"><Label>Duration (min)</Label><Input type="number" value={form.duration_minutes} onChange={(e) => setF("duration_minutes", parseInt(e.target.value))} className="mt-1 w-full min-w-0" /></div>
+                    <div className="flex min-w-0 items-center gap-2 sm:items-end sm:pb-3"><Switch className="shrink-0" checked={form.negative_marking} onCheckedChange={(v) => setF("negative_marking", v)} id="neg" /><Label className="leading-tight" htmlFor="neg">Negative marking</Label></div>
+                    <div className="flex min-w-0 items-center gap-2 sm:items-end sm:pb-3"><Switch className="shrink-0" checked={form.premium_only} onCheckedChange={(v) => setF("premium_only", v)} id="prem" /><Label className="leading-tight" htmlFor="prem">Premium only</Label></div>
                   </div>
 
                   {form.test_type === "final" && (
-                    <div className="grid grid-cols-2 gap-3 rounded-lg bg-[#7C3AED]/5 border border-[#7C3AED]/20 p-4">
-                      <div>
+                    <div className="grid min-w-0 grid-cols-1 gap-3 rounded-lg bg-[#7C3AED]/5 border border-[#7C3AED]/20 p-4 sm:grid-cols-2">
+                      <div className="min-w-0">
                         <Label>Prerequisite test</Label>
                         <Select value={form.prerequisite_test_id || "none"} onValueChange={(v) => setF("prerequisite_test_id", v === "none" ? null : v)}>
-                          <SelectTrigger className="mt-1"><SelectValue placeholder="None" /></SelectTrigger>
+                          <SelectTrigger className="mt-1 w-full min-w-0"><SelectValue placeholder="None" /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="none">None</SelectItem>
                             {tests.filter((t) => ["mock", "dedication"].includes(t.test_type) && t._id && t._id !== editing && t._id !== "").map((t) => (
@@ -594,7 +594,7 @@ export default function ManageTests() {
                           </SelectContent>
                         </Select>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <Label>Unlock score % (e.g. 50)</Label>
                         <Input type="number" value={form.unlock_score_required ?? ""} onChange={(e) => setF("unlock_score_required", e.target.value === "" ? null : parseFloat(e.target.value))} className="mt-1" />
                       </div>
@@ -604,13 +604,13 @@ export default function ManageTests() {
               )}
 
               <div>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <Label>Questions ({form.question_ids.length} selected)</Label>
                   <Button
                     type="button"
                     variant="link"
                     size="sm"
-                    className="h-auto p-0 text-[#7C3AED] hover:text-[#6D28D9] font-medium"
+                    className="h-auto self-start p-0 text-[#7C3AED] hover:text-[#6D28D9] font-medium sm:self-auto"
                     onClick={() => {
                       setQForm({ ...emptyQ });
                       setShowAddQ(!showAddQ);
@@ -624,8 +624,8 @@ export default function ManageTests() {
                   <div className="mt-3 p-4 rounded-xl border border-[#7C3AED]/20 bg-[#7C3AED]/5 space-y-3">
                     <div className="text-xs font-semibold uppercase tracking-wider text-[#7C3AED]">Create inline question</div>
                     
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
+                    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="min-w-0">
                         <Label>Topic</Label>
                         <Input
                           className="mt-1 bg-white"
@@ -634,7 +634,7 @@ export default function ManageTests() {
                           placeholder="Algebra"
                         />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <Label>Type</Label>
                         <Select
                           value={qForm.q_type}
@@ -666,7 +666,7 @@ export default function ManageTests() {
                         <Label>Options</Label>
                         <div className="mt-1 space-y-2">
                           {qForm.options.map((o, idx) => (
-                            <div key={idx} className="flex items-center gap-2">
+                            <div key={idx} className="flex min-w-0 items-center gap-2">
                               <input
                                 type="radio"
                                 name="inline_correct_index"
@@ -676,7 +676,7 @@ export default function ManageTests() {
                               />
                               <span className="font-mono text-xs text-[#7C3AED] w-4">{o.label}</span>
                               <Input
-                                className="bg-white"
+                                className="min-w-0 flex-1 bg-white"
                                 value={o.text}
                                 onChange={(e) => {
                                   const newOpts = [...qForm.options];
@@ -705,7 +705,7 @@ export default function ManageTests() {
                       </div>
                     )}
 
-                    <div className="flex items-center gap-2 p-3 bg-purple-50/60 rounded-xl border border-purple-200">
+                    <div className="flex min-w-0 items-start gap-2 p-3 bg-purple-50/60 rounded-xl border border-purple-200">
                       <input
                         type="checkbox"
                         id="inline_allow_file_upload_cb"
@@ -713,7 +713,7 @@ export default function ManageTests() {
                         onChange={(e) => setQForm((s) => ({ ...s, allow_file_upload: e.target.checked }))}
                         className="w-4 h-4 accent-[#7C3AED] rounded"
                       />
-                      <Label htmlFor="inline_allow_file_upload_cb" className="cursor-pointer text-xs font-semibold text-[#0F1B4C]">
+                      <Label htmlFor="inline_allow_file_upload_cb" className="min-w-0 cursor-pointer text-xs font-semibold leading-relaxed text-[#0F1B4C]">
                         Enable optional file / image solution upload for student (.pdf, .jpg, .jpeg, .png)
                       </Label>
                     </div>
@@ -729,8 +729,8 @@ export default function ManageTests() {
                       />
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3">
-                      <div>
+                    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div className="min-w-0">
                         <Label>+ marks</Label>
                         <Input
                           className="bg-white mt-1"
@@ -740,7 +740,7 @@ export default function ManageTests() {
                           onChange={(e) => setQForm((s) => ({ ...s, positive_marks: parseFloat(e.target.value) }))}
                         />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <Label>− marks</Label>
                         <Input
                           className="bg-white mt-1"
@@ -750,7 +750,7 @@ export default function ManageTests() {
                           onChange={(e) => setQForm((s) => ({ ...s, negative_marks: parseFloat(e.target.value) }))}
                         />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <Label>Difficulty</Label>
                         <Select
                           value={qForm.difficulty}
@@ -789,9 +789,9 @@ export default function ManageTests() {
 
                 {draftQuestions.length > 0 && (
                   <div className="mt-3 p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 font-medium">Draft Questions ({draftQuestions.length})</div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <Button
                           type="button"
                           variant="outline"
@@ -836,17 +836,17 @@ export default function ManageTests() {
 
                 {!showAddQ && (
                   <div className="mt-3 space-y-3">
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3">
-                      <Select value={questionFilters.difficulty} onValueChange={(v) => setQuestionFilters((f) => ({ ...f, difficulty: v }))}><SelectTrigger><SelectValue placeholder="Difficulty" /></SelectTrigger><SelectContent><SelectItem value="all">All difficulties</SelectItem><SelectItem value="easy">Easy</SelectItem><SelectItem value="medium">Medium</SelectItem><SelectItem value="hard">Hard</SelectItem></SelectContent></Select>
+                    <div className="grid min-w-0 grid-cols-1 gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3 sm:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
+                      <Select value={questionFilters.difficulty} onValueChange={(v) => setQuestionFilters((f) => ({ ...f, difficulty: v }))}><SelectTrigger className="w-full min-w-0"><SelectValue placeholder="Difficulty" /></SelectTrigger><SelectContent><SelectItem value="all">All difficulties</SelectItem><SelectItem value="easy">Easy</SelectItem><SelectItem value="medium">Medium</SelectItem><SelectItem value="hard">Hard</SelectItem></SelectContent></Select>
                       <TopicSearchFilter
                         value={questionFilters.topic}
                         topics={topics}
                         onChange={(topic) => setQuestionFilters((filters) => ({ ...filters, topic }))}
                       />
-                      <Select value={questionFilters.category} onValueChange={(v) => setQuestionFilters((f) => ({ ...f, category: v }))}><SelectTrigger><SelectValue placeholder="Destination" /></SelectTrigger><SelectContent><SelectItem value="all">All destinations</SelectItem><SelectItem value="question_bank">Question Bank</SelectItem><SelectItem value="daily_24h">Daily 24h</SelectItem><SelectItem value="draft">Drafts</SelectItem></SelectContent></Select>
-                      <Select value={questionFilters.premium} onValueChange={(v) => setQuestionFilters((f) => ({ ...f, premium: v }))}><SelectTrigger><SelectValue placeholder="Access" /></SelectTrigger><SelectContent><SelectItem value="all">All access</SelectItem><SelectItem value="free">Free</SelectItem><SelectItem value="premium">Premium</SelectItem></SelectContent></Select>
-                      <Input type="date" title="Created date" value={questionFilters.createdDate} onChange={(e) => setQuestionFilters((f) => ({ ...f, createdDate: e.target.value }))} />
-                      <Input type="date" title="Published date" value={questionFilters.publishedDate} onChange={(e) => setQuestionFilters((f) => ({ ...f, publishedDate: e.target.value }))} />
+                      <Select value={questionFilters.category} onValueChange={(v) => setQuestionFilters((f) => ({ ...f, category: v }))}><SelectTrigger className="w-full min-w-0"><SelectValue placeholder="Destination" /></SelectTrigger><SelectContent><SelectItem value="all">All destinations</SelectItem><SelectItem value="question_bank">Question Bank</SelectItem><SelectItem value="daily_24h">Daily 24h</SelectItem><SelectItem value="draft">Drafts</SelectItem></SelectContent></Select>
+                      <Select value={questionFilters.premium} onValueChange={(v) => setQuestionFilters((f) => ({ ...f, premium: v }))}><SelectTrigger className="w-full min-w-0"><SelectValue placeholder="Access" /></SelectTrigger><SelectContent><SelectItem value="all">All access</SelectItem><SelectItem value="free">Free</SelectItem><SelectItem value="premium">Premium</SelectItem></SelectContent></Select>
+                      <Input className="w-full min-w-0" type="date" title="Created date" value={questionFilters.createdDate} onChange={(e) => setQuestionFilters((f) => ({ ...f, createdDate: e.target.value }))} />
+                      <Input className="w-full min-w-0" type="date" title="Published date" value={questionFilters.publishedDate} onChange={(e) => setQuestionFilters((f) => ({ ...f, publishedDate: e.target.value }))} />
                     </div>
                     <div className="flex flex-wrap gap-2 text-xs">
                       {questionSections.map((s) => <Badge key={s.difficulty} variant="outline" className="capitalize">{s.difficulty}: {s.selected} selected</Badge>)}
@@ -876,9 +876,9 @@ export default function ManageTests() {
               </div>
 
               {!showAddQ && (
-                <div className="flex items-center justify-between pt-2">
+                <div className="sticky bottom-0 z-20 -mx-4 flex flex-col gap-3 border-t bg-white/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                   <div className="flex items-center gap-2"><Switch checked={form.is_published} onCheckedChange={(v) => setF("is_published", v)} id="pub" /><Label htmlFor="pub">Publish immediately</Label></div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap justify-end gap-2">
                     <Button variant="outline" className="rounded-full" onClick={() => setOpen(false)}>Cancel</Button>
                     <Button className="rounded-full bg-[#0F1B4C] hover:bg-[#2563EB]" onClick={save} data-testid="test-save-btn">{editing ? "Update" : "Create"}</Button>
                   </div>

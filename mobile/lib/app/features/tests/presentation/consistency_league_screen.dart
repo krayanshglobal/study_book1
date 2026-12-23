@@ -221,8 +221,8 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
 
     if (state == 'registration_open') {
       title = 'Registration is open';
-      description =
-          'Join between the 1st and 10th to start your one-month cycle.';
+      description = banner['message']?.toString() ??
+          'Join during the registration window set by the admin.';
       action = _primaryButton(
         _joining ? 'Joining…' : 'Join Now',
         _joining ? null : _join,
@@ -258,8 +258,8 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
       action = _primaryButton('Completed', null);
     } else {
       title = 'Registration Closed';
-      description =
-          'Registration is open only from the 1st to the 10th of every month.';
+      description = banner['message']?.toString() ??
+          'Registration is currently closed. Check the admin-defined window.';
       action = _primaryButton('Registration Closed', null);
     }
 

@@ -36,6 +36,13 @@ const emptyQ = {
   allow_file_upload: false,
 };
 
+const registrationDefaults = (monthKey) => ({
+  registration_start_date: `${monthKey}-01`,
+  registration_start_time: "00:00",
+  registration_end_date: `${monthKey}-10`,
+  registration_end_time: "23:59",
+});
+
 function TopicSearchFilter({ value, topics, onChange }) {
   const query = value === "all" ? "" : value;
 
@@ -102,6 +109,7 @@ export default function ManageTests() {
   const [dedicationPolls, setDedicationPolls] = useState([]);
   const [pollsLoading, setPollsLoading] = useState(false);
   const [pollMonth, setPollMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [pollWindow, setPollWindow] = useState(() => registrationDefaults(new Date().toISOString().slice(0, 7)));
   const [pollEdit, setPollEdit] = useState(null);
   const [participantsPoll, setParticipantsPoll] = useState(null);
   const [participants, setParticipants] = useState([]);
@@ -140,7 +148,10 @@ export default function ManageTests() {
 
   const createDedicationPoll = async () => {
     try {
-      await api.post("/api/admin/consistency-league/challenges", { month_key: pollMonth });
+      await api.post("/api/admin/consistency-league/challenges", {
+        month_key: pollMonth,
+        ...pollWindow,
+      });
       toast.success(`Consistency League created for ${pollMonth}`);
       loadDedicationPolls();
     } catch (err) { toast.error(formatApiError(err)); }
@@ -153,6 +164,10 @@ export default function ManageTests() {
         title: pollEdit.title,
         description: pollEdit.description,
         class_levels: pollEdit.class_levels,
+        registration_start_date: pollEdit.registration_start_date,
+        registration_start_time: pollEdit.registration_start_time || "00:00",
+        registration_end_date: pollEdit.registration_end_date,
+        registration_end_time: pollEdit.registration_end_time || "23:59",
         is_active: pollEdit.is_active,
       });
       toast.success("Challenge updated");
@@ -896,14 +911,16 @@ export default function ManageTests() {
             <h2 className="mt-1 font-serif text-2xl font-semibold text-[#0F1B4C]">Consistency League</h2>
             <p className="mt-1 text-sm text-[#64748B]">Manage challenges, participants, attendance, streaks and completion.</p>
           </div>
-          <div className="flex items-center gap-2">
-            <Input type="month" value={pollMonth} onChange={(event) => setPollMonth(event.target.value)} className="w-40 bg-white" />
+          <div className="flex flex-wrap items-end gap-2">
+            <div><Label className="text-xs">Challenge month</Label><Input type="month" value={pollMonth} onChange={(event) => { const month = event.target.value; setPollMonth(month); if (month) setPollWindow(registrationDefaults(month)); }} className="mt-1 w-40 bg-white" /></div>
+            <div><Label className="text-xs">Registration starts</Label><div className="mt-1 flex gap-1"><Input aria-label="Registration start date" type="date" value={pollWindow.registration_start_date} onChange={(event) => setPollWindow((value) => ({ ...value, registration_start_date: event.target.value }))} className="w-36 bg-white" /><Input aria-label="Registration start time" type="time" value={pollWindow.registration_start_time} onChange={(event) => setPollWindow((value) => ({ ...value, registration_start_time: event.target.value }))} className="w-28 bg-white" /></div></div>
+            <div><Label className="text-xs">Registration ends</Label><div className="mt-1 flex gap-1"><Input aria-label="Registration end date" type="date" value={pollWindow.registration_end_date} onChange={(event) => setPollWindow((value) => ({ ...value, registration_end_date: event.target.value }))} className="w-36 bg-white" /><Input aria-label="Registration end time" type="time" value={pollWindow.registration_end_time} onChange={(event) => setPollWindow((value) => ({ ...value, registration_end_time: event.target.value }))} className="w-28 bg-white" /></div></div>
             <Button variant="outline" className="rounded-full" onClick={createDedicationPoll}>Create month</Button>
             <Button variant="outline" className="rounded-full" onClick={evaluateDedication}>Evaluate now</Button>
           </div>
         </div>
         <div className="mt-3 text-xs text-[#64748B]">
-          {pollsLoading ? "Loading monthly challenge…" : dedicationPolls[0] ? `${dedicationPolls[0].challenge_month_label || dedicationPolls[0].month_key} Challenge · ${dedicationPolls[0].is_active ? "Active" : "Inactive"} · registration ${dedicationPolls[0].registration_start_date} to ${dedicationPolls[0].registration_end_date}` : "No monthly challenge found."}
+          {pollsLoading ? "Loading monthly challenge…" : dedicationPolls[0] ? `${dedicationPolls[0].challenge_month_label || dedicationPolls[0].month_key} Challenge · ${dedicationPolls[0].is_active ? "Active" : "Inactive"} · registration ${dedicationPolls[0].registration_start_date} ${dedicationPolls[0].registration_start_time || "00:00"} to ${dedicationPolls[0].registration_end_date} ${dedicationPolls[0].registration_end_time || "23:59"} IST` : "No monthly challenge found."}
         </div>
         {dedicationPolls.length > 0 && (
           <div className="mt-4 grid gap-3 lg:grid-cols-2">
@@ -938,6 +955,11 @@ export default function ManageTests() {
           {pollEdit && <div className="space-y-4">
             <div><Label>Challenge title</Label><Input className="mt-1" value={pollEdit.title || ""} onChange={(event) => setPollEdit((value) => ({ ...value, title: event.target.value }))} /></div>
             <div><Label>Description</Label><Textarea className="mt-1" value={pollEdit.description || ""} onChange={(event) => setPollEdit((value) => ({ ...value, description: event.target.value }))} /></div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><Label>Registration start (IST)</Label><div className="mt-1 grid grid-cols-[1fr_110px] gap-2"><Input type="date" value={pollEdit.registration_start_date || ""} onChange={(event) => setPollEdit((value) => ({ ...value, registration_start_date: event.target.value }))} /><Input type="time" value={pollEdit.registration_start_time || "00:00"} onChange={(event) => setPollEdit((value) => ({ ...value, registration_start_time: event.target.value }))} /></div></div>
+              <div><Label>Registration end (IST)</Label><div className="mt-1 grid grid-cols-[1fr_110px] gap-2"><Input type="date" value={pollEdit.registration_end_date || ""} onChange={(event) => setPollEdit((value) => ({ ...value, registration_end_date: event.target.value }))} /><Input type="time" value={pollEdit.registration_end_time || "23:59"} onChange={(event) => setPollEdit((value) => ({ ...value, registration_end_time: event.target.value }))} /></div></div>
+            </div>
+            <p className="text-xs text-[#64748B]">Students can join only inside this admin-defined window. All times use Asia/Kolkata (IST).</p>
             <div>
               <Label>Eligible classes</Label>
               <div className="mt-2 flex gap-4">

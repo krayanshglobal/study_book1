@@ -118,6 +118,24 @@ class TestDedicationLifecycle(IsolatedAsyncioTestCase):
     def test_registration_window_and_calendar_month(self):
         self.assertTrue(is_registration_open(datetime(2026, 1, 10, 10, tzinfo=timezone.utc)))
         self.assertFalse(is_registration_open(datetime(2026, 1, 11, 10, tzinfo=timezone.utc)))
+        custom_poll = {
+            "registration_start_date": "2026-01-05",
+            "registration_start_time": "09:00",
+            "registration_end_date": "2026-01-12",
+            "registration_end_time": "18:00",
+        }
+        self.assertFalse(
+            is_registration_open(datetime(2026, 1, 5, 3, 29, tzinfo=timezone.utc), custom_poll)
+        )
+        self.assertTrue(
+            is_registration_open(datetime(2026, 1, 5, 3, 30, tzinfo=timezone.utc), custom_poll)
+        )
+        self.assertTrue(
+            is_registration_open(datetime(2026, 1, 12, 12, 30, tzinfo=timezone.utc), custom_poll)
+        )
+        self.assertFalse(
+            is_registration_open(datetime(2026, 1, 12, 12, 31, tzinfo=timezone.utc), custom_poll)
+        )
         joined = datetime(2026, 1, 31, 9, tzinfo=timezone.utc)
         self.assertEqual(add_one_calendar_month(joined).date().isoformat(), "2026-02-28")
 

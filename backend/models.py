@@ -219,6 +219,10 @@ class DedicationPollCreate(BaseModel):
     class_levels: List[Literal["8", "9", "10"]] = Field(
         default_factory=lambda: ["8", "9", "10"]
     )
+    registration_start_date: Optional[str] = None  # YYYY-MM-DD, Asia/Kolkata
+    registration_start_time: str = "00:00"  # HH:MM, Asia/Kolkata
+    registration_end_date: Optional[str] = None  # YYYY-MM-DD, Asia/Kolkata
+    registration_end_time: str = "23:59"  # HH:MM, Asia/Kolkata
     is_active: bool = True
 
 
@@ -226,6 +230,10 @@ class DedicationPollUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
     class_levels: Optional[List[Literal["8", "9", "10"]]] = None
+    registration_start_date: Optional[str] = None
+    registration_start_time: Optional[str] = None
+    registration_end_date: Optional[str] = None
+    registration_end_time: Optional[str] = None
     is_active: Optional[bool] = None
 
 

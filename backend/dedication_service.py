@@ -57,8 +57,36 @@ def add_one_calendar_month(value: datetime) -> datetime:
     return value.replace(year=year, month=month, day=day)
 
 
-def is_registration_open(now: Optional[datetime] = None) -> bool:
-    return 1 <= ist_now(now).day <= 10
+def registration_window(poll: Optional[dict], now: Optional[datetime] = None) -> tuple[datetime, datetime]:
+    """Return the admin-controlled registration window in Asia/Kolkata.
+
+    Older records may not contain clock fields, so they keep the historical
+    full-day defaults. A missing poll falls back to the current month's old
+    1st-to-10th behavior for backwards compatibility.
+    """
+    local_now = ist_now(now)
+    poll = poll or {}
+    try:
+        start_day = date.fromisoformat(
+            str(poll.get("registration_start_date") or date(local_now.year, local_now.month, 1).isoformat())
+        )
+        end_day = date.fromisoformat(
+            str(poll.get("registration_end_date") or date(local_now.year, local_now.month, 10).isoformat())
+        )
+        start_clock = time.fromisoformat(str(poll.get("registration_start_time") or "00:00"))
+        end_clock = time.fromisoformat(str(poll.get("registration_end_time") or "23:59"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid registration date or time on challenge") from exc
+    return (
+        datetime.combine(start_day, start_clock, tzinfo=IST),
+        datetime.combine(end_day, end_clock, tzinfo=IST),
+    )
+
+
+def is_registration_open(now: Optional[datetime] = None, poll: Optional[dict] = None) -> bool:
+    local_now = ist_now(now)
+    start_at, end_at = registration_window(poll, now)
+    return start_at <= local_now <= end_at
 
 
 def is_dedication_test(test: dict) -> bool:
@@ -99,7 +127,9 @@ async def ensure_month_poll(db, for_date: Optional[date] = None) -> dict:
         "description": "Attempt at least 50% of every available day's questions for one month.",
         "class_levels": ["8", "9", "10"],
         "registration_start_date": start.isoformat(),
+        "registration_start_time": "00:00",
         "registration_end_date": end.isoformat(),
+        "registration_end_time": "23:59",
         "is_active": True,
         "created_at": now_value,
         "updated_at": now_value,

@@ -164,7 +164,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
         'status_label': 'Registration Closed',
         'title': 'Monthly Consistency League',
         'message':
-            'Registration is open only from the 1st to the 10th of every month.',
+            'Registration is currently closed. Check the admin-defined window.',
         'button_label': 'View Challenge',
         'button_enabled': true,
         'dedication_percentage': 0,

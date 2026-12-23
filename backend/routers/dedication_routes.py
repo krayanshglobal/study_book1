@@ -28,6 +28,7 @@ from dedication_service import (
     month_key_for,
     parse_month_key,
     public_document,
+    registration_window,
     utc_now,
 )
 from models import (
@@ -55,12 +56,38 @@ def _challenge_month_label(poll: dict | None) -> str:
         return month_key or ist_now().strftime("%B %Y")
 
 
+def _registration_message(poll: dict) -> str:
+    try:
+        start_at, end_at = registration_window(poll)
+    except ValueError:
+        return "Registration dates are being updated by the admin."
+    return (
+        "Registration window: "
+        f"{start_at.strftime('%d %b %Y, %I:%M %p')} to "
+        f"{end_at.strftime('%d %b %Y, %I:%M %p')} IST."
+    )
+
+
+def _validate_registration_window(values: dict, existing: dict | None = None) -> dict:
+    merged = {**(existing or {}), **values}
+    try:
+        start_at, end_at = registration_window(merged)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if end_at <= start_at:
+        raise HTTPException(
+            status_code=422,
+            detail="Registration end date and time must be after the start date and time",
+        )
+    return values
+
+
 def _banner_payload(poll: dict, participation: dict | None, today_record: dict | None) -> dict:
     local_now = ist_now()
     challenge_month_label = _challenge_month_label(poll)
     registration_open = (
         bool(poll and poll.get("is_active"))
-        and is_registration_open()
+        and is_registration_open(poll=poll)
     )
     if participation:
         status = participation.get("status")
@@ -150,7 +177,7 @@ def _banner_payload(poll: dict, participation: dict | None, today_record: dict |
             "title": poll.get("title") or "Consistency League",
             "challenge_month_label": challenge_month_label,
             "challenge_display_name": f"{challenge_month_label} Challenge",
-            "message": "Join this month's consistency challenge.",
+            "message": _registration_message(poll),
             "button_label": "View Challenge",
             "button_enabled": True,
             "today_action_label": "Join Now",
@@ -166,7 +193,7 @@ def _banner_payload(poll: dict, participation: dict | None, today_record: dict |
         "title": poll.get("title") or "Consistency League",
         "challenge_month_label": challenge_month_label,
         "challenge_display_name": f"{challenge_month_label} Challenge",
-        "message": "Registration is open only from the 1st to the 10th of every month.",
+        "message": _registration_message(poll),
         "button_label": "View Challenge",
         "button_enabled": True,
         "today_action_label": "Registration Closed",
@@ -203,8 +230,8 @@ async def dedication_status(user=Depends(get_current_user)):
         "server_date": ist_now().date().isoformat(),
         "poll": public_document(display_poll),
         "registration_poll": public_document(poll),
-        "registration_open": bool(poll.get("is_active")) and is_registration_open(),
-        "registration_message": "Registration is open only from the 1st to the 10th of every month.",
+        "registration_open": bool(poll.get("is_active")) and is_registration_open(poll=poll),
+        "registration_message": _registration_message(poll),
         "participation": public_document(participation),
         "today": public_document(today),
         "banner": _banner_payload(display_poll, participation, today),
@@ -220,10 +247,10 @@ async def join_dedication_poll(user=Depends(get_current_user)):
     server_now = utc_now()
     local_now = ist_now(server_now)
     poll = await ensure_month_poll(db, local_now.date())
-    if not poll.get("is_active") or not is_registration_open(server_now):
+    if not poll.get("is_active") or not is_registration_open(server_now, poll):
         raise HTTPException(
             status_code=403,
-            detail="Registration is open only from the 1st to the 10th of every month.",
+            detail=_registration_message(poll),
         )
     if str(user.get("class_level") or "") not in (poll.get("class_levels") or []):
         raise HTTPException(status_code=403, detail="This poll is not available for your class")
@@ -350,11 +377,16 @@ async def admin_create_poll(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     now_value = utc_now().isoformat()
     document = body.model_dump()
+    document["registration_start_date"] = (
+        body.registration_start_date or date(year, month, 1).isoformat()
+    )
+    document["registration_end_date"] = (
+        body.registration_end_date or date(year, month, 10).isoformat()
+    )
+    _validate_registration_window(document)
     document.update(
         {
             "month_key": month_key,
-            "registration_start_date": date(year, month, 1).isoformat(),
-            "registration_end_date": date(year, month, 10).isoformat(),
             "created_by": str(admin["_id"]),
             "created_at": now_value,
             "updated_at": now_value,
@@ -379,13 +411,15 @@ async def admin_update_poll(
 
     if not ObjectId.is_valid(poll_id):
         raise HTTPException(status_code=400, detail="Invalid poll ID")
+    existing = await db.dedication_polls.find_one({"_id": ObjectId(poll_id)})
+    if not existing:
+        raise HTTPException(status_code=404, detail="Poll not found")
     updates = {key: value for key, value in body.model_dump().items() if value is not None}
+    _validate_registration_window(updates, existing)
     updates["updated_at"] = utc_now().isoformat()
     result = await db.dedication_polls.update_one(
         {"_id": ObjectId(poll_id)}, {"$set": updates}
     )
-    if result.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Poll not found")
     return public_document(await db.dedication_polls.find_one({"_id": ObjectId(poll_id)}))
 
 

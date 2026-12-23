@@ -182,7 +182,8 @@ export default function ManageTests() {
       await api.delete(`/api/admin/consistency-league/challenges/${poll._id}`);
       toast.success("Challenge deleted");
       if (participantsPoll?._id === poll._id) setParticipantsPoll(null);
-      loadDedicationPolls();
+      setDedicationPolls((items) => items.filter((item) => item._id !== poll._id));
+      await loadDedicationPolls();
     } catch (err) { toast.error(formatApiError(err)); }
   };
 

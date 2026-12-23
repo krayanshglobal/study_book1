@@ -19,7 +19,6 @@ from dedication_service import (
     STATUS_DISQUALIFIED,
     add_one_calendar_month,
     current_day_record,
-    ensure_month_poll,
     evaluate_all_active_participations,
     evaluate_participation,
     evaluate_user_participations,
@@ -82,8 +81,25 @@ def _validate_registration_window(values: dict, existing: dict | None = None) ->
     return values
 
 
-def _banner_payload(poll: dict, participation: dict | None, today_record: dict | None) -> dict:
-    local_now = ist_now()
+def _banner_payload(poll: dict | None, participation: dict | None, today_record: dict | None) -> dict:
+    if not poll:
+        challenge_month_label = _challenge_month_label(None)
+        return {
+            "state": "registration_closed",
+            "status_label": "No Active Challenge",
+            "title": "Consistency League",
+            "challenge_month_label": challenge_month_label,
+            "challenge_display_name": f"{challenge_month_label} Challenge",
+            "message": "No active Consistency League challenge is available for this month.",
+            "button_label": "View Challenge",
+            "button_enabled": True,
+            "today_action_label": "No Challenge Available",
+            "today_action_enabled": False,
+            "dedication_percentage": 0,
+            "streak_days": 0,
+            "remaining_days": 0,
+            "today_status": "not_joined",
+        }
     challenge_month_label = _challenge_month_label(poll)
     registration_open = (
         bool(poll and poll.get("is_active"))
@@ -211,9 +227,11 @@ async def dedication_status(user=Depends(get_current_user)):
     from server import db
 
     _student_only(user)
-    poll = await ensure_month_poll(db)
+    poll = await db.dedication_polls.find_one(
+        {"month_key": month_key_for(ist_now().date())}
+    )
     participation = await evaluate_user_participations(db, user)
-    if not participation:
+    if not participation and poll:
         participation = await db.dedication_participations.find_one(
             {"user_id": str(user["_id"]), "poll_id": str(poll["_id"])},
             sort=[("joined_at", -1)],
@@ -230,8 +248,12 @@ async def dedication_status(user=Depends(get_current_user)):
         "server_date": ist_now().date().isoformat(),
         "poll": public_document(display_poll),
         "registration_poll": public_document(poll),
-        "registration_open": bool(poll.get("is_active")) and is_registration_open(poll=poll),
-        "registration_message": _registration_message(poll),
+        "registration_open": bool(poll and poll.get("is_active")) and is_registration_open(poll=poll),
+        "registration_message": (
+            _registration_message(poll)
+            if poll
+            else "No active Consistency League challenge is available for this month."
+        ),
         "participation": public_document(participation),
         "today": public_document(today),
         "banner": _banner_payload(display_poll, participation, today),
@@ -246,7 +268,14 @@ async def join_dedication_poll(user=Depends(get_current_user)):
     _student_only(user)
     server_now = utc_now()
     local_now = ist_now(server_now)
-    poll = await ensure_month_poll(db, local_now.date())
+    poll = await db.dedication_polls.find_one(
+        {"month_key": month_key_for(local_now.date())}
+    )
+    if not poll:
+        raise HTTPException(
+            status_code=404,
+            detail="No Consistency League challenge is available for this month.",
+        )
     if not poll.get("is_active") or not is_registration_open(server_now, poll):
         raise HTTPException(
             status_code=403,
@@ -338,7 +367,6 @@ async def dedication_history(
 async def admin_list_polls(_=Depends(require_role("admin", "superadmin"))):
     from server import db
 
-    await ensure_month_poll(db)
     cursor = db.dedication_polls.find({}).sort("month_key", -1).limit(36)
     items = []
     async for item in cursor:

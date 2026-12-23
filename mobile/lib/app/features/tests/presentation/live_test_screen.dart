@@ -119,16 +119,23 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
       final r = await dioClient.post(ApiEndpoints.submitTest(widget.testId),
           data: payload);
       if (!mounted) return;
+      final isConsistencyLeague = _test?.testType == 'dedication';
       showToast(
         context,
-        auto
-            ? 'Time up — submitted.'
-            : 'Submitted. Score ${r.data['score']}/${r.data['total_marks']}',
+        isConsistencyLeague
+            ? 'Participation recorded: ${r.data['attempted_questions'] ?? _answeredCount}/${r.data['total_questions'] ?? _questions.length} questions attempted.'
+            : auto
+                ? 'Time up — submitted.'
+                : 'Submitted. Score ${r.data['score']}/${r.data['total_marks']}',
       );
       ref.read(completedTestIdsProvider.notifier).update(
             (completed) => {...completed, widget.testId},
           );
-      context.go('/tests/${widget.testId}/result');
+      if (isConsistencyLeague) {
+        context.go('/consistency-league');
+      } else {
+        context.go('/tests/${widget.testId}/result');
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _submitting = false);
@@ -426,9 +433,7 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
                       child: ElevatedButton(
                         onPressed: _idx < _questions.length - 1
                             ? _goToNextQuestion
-                            : (_submitting
-                                ? null
-                                : () => _submit(auto: false)),
+                            : (_submitting ? null : () => _submit(auto: false)),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: _idx < _questions.length - 1
                               ? AppColors.navy

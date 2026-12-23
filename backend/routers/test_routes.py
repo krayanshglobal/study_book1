@@ -558,6 +558,20 @@ async def submit_test(tid: str, body: SubmitTestInput, user=Depends(get_current_
 
 
 
+    if user.get("role") == "student" and is_dedication_test(t):
+        attempted_count = correct_count + incorrect_count
+        available_count = len(questions)
+        participation_percentage = round(
+            (attempted_count / available_count) * 100, 2
+        ) if available_count else 0.0
+        return {
+            "attempted_questions": attempted_count,
+            "total_questions": available_count,
+            "participation_percentage": participation_percentage,
+            "minimum_participation_met": participation_percentage >= 50.0,
+            "attempt_id": str(attempt["_id"]),
+        }
+
     return {
         "score": round(score, 2),
         "total_marks": round(total, 2),
@@ -592,6 +606,31 @@ async def my_result(tid: str, user=Depends(get_current_user)):
     questions = []
     async for q in db.questions.find({"_id": {"$in": qids}}):
         questions.append(_ser(q))
+
+    if t and user.get("role") == "student" and is_dedication_test(t):
+        answers = attempt.get("answers") or []
+        attempted_count = sum(1 for answer in answers if answer.get("answered"))
+        available_count = len(qids)
+        participation_percentage = round(
+            (attempted_count / available_count) * 100, 2
+        ) if available_count else 0.0
+        return {
+            "attempt": {
+                "_id": str(attempt["_id"]),
+                "test_id": str(attempt.get("test_id") or tid),
+                "started_at": attempt.get("started_at"),
+                "submitted_at": attempt.get("submitted_at"),
+                "attempted_questions": attempted_count,
+                "total_questions": available_count,
+                "participation_percentage": participation_percentage,
+                "minimum_participation_met": participation_percentage >= 50.0,
+            },
+            "test": _ser(t),
+            # Correct answers, correctness and explanations are intentionally
+            # hidden for Consistency League participation tests.
+            "questions": [],
+        }
+
     return {
         "attempt": _ser(attempt),
         "test": _ser(t) if t else None,

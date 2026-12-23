@@ -46,8 +46,18 @@ def _student_only(user: dict) -> None:
         raise HTTPException(status_code=403, detail="This feature is available to students only")
 
 
+def _challenge_month_label(poll: dict | None) -> str:
+    """Return the challenge month using the backend's Asia/Kolkata month."""
+    month_key = str((poll or {}).get("month_key") or "")
+    try:
+        return datetime.strptime(month_key, "%Y-%m").strftime("%B %Y")
+    except ValueError:
+        return month_key or ist_now().strftime("%B %Y")
+
+
 def _banner_payload(poll: dict, participation: dict | None, today_record: dict | None) -> dict:
     local_now = ist_now()
+    challenge_month_label = _challenge_month_label(poll)
     registration_open = (
         bool(poll and poll.get("is_active"))
         and is_registration_open()
@@ -76,6 +86,8 @@ def _banner_payload(poll: dict, participation: dict | None, today_record: dict |
                 "state": "active",
                 "status_label": "Participating",
                 "title": poll.get("title") or "Consistency League",
+                "challenge_month_label": challenge_month_label,
+                "challenge_display_name": f"{challenge_month_label} Challenge",
                 "message": message,
                 "button_label": "View Challenge",
                 "button_enabled": True,
@@ -101,6 +113,8 @@ def _banner_payload(poll: dict, participation: dict | None, today_record: dict |
                 "state": "disqualified",
                 "status_label": "Streak Broken",
                 "title": poll.get("title") or "Consistency League",
+                "challenge_month_label": challenge_month_label,
+                "challenge_display_name": f"{challenge_month_label} Challenge",
                 "message": message,
                 "button_label": "View Challenge",
                 "button_enabled": True,
@@ -116,6 +130,8 @@ def _banner_payload(poll: dict, participation: dict | None, today_record: dict |
                 "state": "completed",
                 "status_label": "Completed",
                 "title": poll.get("title") or "Consistency League",
+                "challenge_month_label": challenge_month_label,
+                "challenge_display_name": f"{challenge_month_label} Challenge",
                 "message": "You successfully completed your one-month participation cycle.",
                 "button_label": "View Challenge",
                 "button_enabled": True,
@@ -132,6 +148,8 @@ def _banner_payload(poll: dict, participation: dict | None, today_record: dict |
             "state": "registration_open",
             "status_label": "Not Joined",
             "title": poll.get("title") or "Consistency League",
+            "challenge_month_label": challenge_month_label,
+            "challenge_display_name": f"{challenge_month_label} Challenge",
             "message": "Join this month's consistency challenge.",
             "button_label": "View Challenge",
             "button_enabled": True,
@@ -146,6 +164,8 @@ def _banner_payload(poll: dict, participation: dict | None, today_record: dict |
         "state": "registration_closed",
         "status_label": "Registration Closed",
         "title": poll.get("title") or "Consistency League",
+        "challenge_month_label": challenge_month_label,
+        "challenge_display_name": f"{challenge_month_label} Challenge",
         "message": "Registration is open only from the 1st to the 10th of every month.",
         "button_label": "View Challenge",
         "button_enabled": True,
@@ -296,6 +316,7 @@ async def admin_list_polls(_=Depends(require_role("admin", "superadmin"))):
     items = []
     async for item in cursor:
         serialized = public_document(item)
+        serialized["challenge_month_label"] = _challenge_month_label(item)
         poll_id = str(item["_id"])
         serialized["participant_counts"] = {
             "total": await db.dedication_participations.count_documents({"poll_id": poll_id}),

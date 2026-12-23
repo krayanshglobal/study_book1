@@ -115,6 +115,10 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
     final percentage =
         (banner['dedication_percentage'] as num? ?? 0).toDouble();
     final active = banner['state'] == 'active';
+    final monthLabel = banner['challenge_month_label']?.toString().trim();
+    final challengeLabel = monthLabel == null || monthLabel.isEmpty
+        ? 'MONTHLY PARTICIPATION CHALLENGE'
+        : '${monthLabel.toUpperCase()} CHALLENGE';
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -152,7 +156,7 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('MONTHLY PARTICIPATION CHALLENGE',
+                    Text(challengeLabel,
                         style: GoogleFonts.inter(
                             fontSize: 9,
                             letterSpacing: 1.35,

@@ -1559,6 +1559,10 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
     final enabled = data['button_enabled'] == true;
     final active = state == 'active';
     final percentage = (data['dedication_percentage'] as num? ?? 0).toDouble();
+    final monthLabel = data['challenge_month_label']?.toString().trim();
+    final challengeLabel = monthLabel == null || monthLabel.isEmpty
+        ? 'MONTHLY CHALLENGE'
+        : '${monthLabel.toUpperCase()} CHALLENGE';
 
     return Container(
       width: double.infinity,
@@ -1598,7 +1602,7 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('MONTHLY CHALLENGE',
+                    Text(challengeLabel,
                         style: GoogleFonts.inter(
                             fontSize: 9,
                             letterSpacing: 1.6,

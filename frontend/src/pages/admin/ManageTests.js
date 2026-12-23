@@ -903,14 +903,14 @@ export default function ManageTests() {
           </div>
         </div>
         <div className="mt-3 text-xs text-[#64748B]">
-          {pollsLoading ? "Loading monthly challenge…" : dedicationPolls[0] ? `${dedicationPolls[0].month_key} · ${dedicationPolls[0].is_active ? "Active" : "Inactive"} · registration ${dedicationPolls[0].registration_start_date} to ${dedicationPolls[0].registration_end_date}` : "No monthly challenge found."}
+          {pollsLoading ? "Loading monthly challenge…" : dedicationPolls[0] ? `${dedicationPolls[0].challenge_month_label || dedicationPolls[0].month_key} Challenge · ${dedicationPolls[0].is_active ? "Active" : "Inactive"} · registration ${dedicationPolls[0].registration_start_date} to ${dedicationPolls[0].registration_end_date}` : "No monthly challenge found."}
         </div>
         {dedicationPolls.length > 0 && (
           <div className="mt-4 grid gap-3 lg:grid-cols-2">
             {dedicationPolls.slice(0, 6).map((poll) => (
               <div key={poll._id} className="rounded-xl border border-purple-100 bg-white p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
-                  <div><div className="font-semibold text-[#0F1B4C]">{poll.title || "Consistency League"}</div><div className="mt-1 text-xs text-[#64748B]">{poll.month_key} · Classes {(poll.class_levels || []).join(", ")}</div></div>
+                  <div><div className="font-semibold text-[#0F1B4C]">{poll.title || "Consistency League"}</div><div className="mt-1 text-xs text-[#64748B]">{poll.challenge_month_label || poll.month_key} Challenge · Classes {(poll.class_levels || []).join(", ")}</div></div>
                   <Badge className={poll.is_active ? "bg-emerald-600" : "bg-slate-400"}>{poll.is_active ? "ACTIVE" : "INACTIVE"}</Badge>
                 </div>
                 <p className="mt-2 line-clamp-2 text-xs text-[#64748B]">{poll.description}</p>

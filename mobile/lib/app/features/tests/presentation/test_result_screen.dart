@@ -100,6 +100,9 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
     }
 
     final a = _attempt!;
+    if (_test?.testType == 'dedication') {
+      return _consistencyParticipationResult(a);
+    }
     final double percent = (a['percent'] as num?)?.toDouble() ?? 0.0;
     final passed = percent >= 50.0;
 
@@ -333,6 +336,80 @@ class _TestResultScreenState extends ConsumerState<TestResultScreen> {
               },
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _consistencyParticipationResult(Map<String, dynamic> attempt) {
+    final attempted = (attempt['attempted_questions'] as num?)?.toInt() ?? 0;
+    final total = (attempt['total_questions'] as num?)?.toInt() ?? 0;
+    final percentage =
+        (attempt['participation_percentage'] as num?)?.toDouble() ?? 0;
+    final minimumMet = attempt['minimum_participation_met'] == true;
+
+    return MainScaffold(
+      title: 'Consistency League',
+      showBack: true,
+      parentRoute: '/consistency-league',
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.slate200),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  minimumMet
+                      ? Icons.check_circle_rounded
+                      : Icons.info_outline_rounded,
+                  size: 54,
+                  color: minimumMet ? AppColors.success : AppColors.violet,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Participation Recorded',
+                  style: GoogleFonts.fraunces(
+                    fontSize: 25,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navy,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '$attempted of $total questions attempted (${percentage.toStringAsFixed(1)}%).',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    height: 1.45,
+                    color: AppColors.slate700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Consistency League is based on participation, so answers and accuracy are not displayed.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    height: 1.45,
+                    color: AppColors.slate500,
+                  ),
+                ),
+                const SizedBox(height: 22),
+                PrimaryButton(
+                  text: 'Back to challenge',
+                  onPressed: () => context.go('/consistency-league'),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

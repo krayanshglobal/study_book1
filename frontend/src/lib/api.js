@@ -6,6 +6,9 @@ export const API_BASE = `${BACKEND_URL}/api`;
 const api = axios.create({
   baseURL: BACKEND_URL,
   withCredentials: true,
+  // Never leave protected routes stuck on their initial loading screen when
+  // the hosted API is waking up or a network request has stalled.
+  timeout: 30000,
   headers: { "Content-Type": "application/json" },
 });
 
@@ -25,10 +28,14 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error?.response?.status === 401) {
+      const requestPath = error?.config?.url || "";
       // Only redirect if not already on an auth page
       const pathname = window.location.pathname;
       const authPaths = ["/login", "/register", "/forgot-password", "/reset-password"];
-      if (!authPaths.some((p) => pathname.startsWith(p))) {
+      // AuthContext owns the initial /me check. Let it finish and render the
+      // router's normal <Navigate> instead of reloading during initialization.
+      const isSessionCheck = requestPath.endsWith("/api/auth/me");
+      if (!isSessionCheck && !authPaths.some((p) => pathname.startsWith(p))) {
         // Clear any stale state and redirect
         window.location.href = "/login";
       }

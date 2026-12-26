@@ -146,7 +146,7 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
       (_data?['banner'] as Map?) ?? const {},
     );
     final state = banner['state']?.toString() ?? 'no_contest';
-    final active = state == 'active' || state == 'winner';
+    final active = state == 'active' || state == 'completed';
     final upcoming = banner['upcoming'] is Map
         ? Map<String, dynamic>.from(banner['upcoming'] as Map)
         : null;
@@ -267,6 +267,12 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
     String description;
     Widget? action;
 
+    final upcoming = banner['upcoming'] is Map
+        ? Map<String, dynamic>.from(banner['upcoming'] as Map)
+        : null;
+    final canJoinNext = upcoming?['registration_open'] == true;
+    final joinedNext = upcoming?['joined'] == true;
+
     if (state == 'registration_open') {
       title = 'Registration is open';
       description = banner['message']?.toString() ??
@@ -281,15 +287,47 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
           'Continue your normal daily tests or practice. No separate league test is required.';
       action =
           _primaryButton('Open Normal Tests', () => context.push('/tests'));
-    } else if (state == 'eliminated' || state == 'not_joined') {
+    } else if (state == 'eliminated') {
       title = 'Streak Broken';
       description = banner['message']?.toString() ??
           'You must wait for the next contest.';
-      action = _primaryButton('Wait for Next Contest', null);
-    } else if (state == 'winner') {
-      title = 'You Won the Contest';
-      description = 'You were the final participant with an active streak.';
-      action = _primaryButton('Winner', null);
+      action = joinedNext
+          ? _primaryButton('Joined Next Contest', null)
+          : canJoinNext
+              ? _primaryButton(
+                  _joining ? 'Joining…' : 'Join Next Contest',
+                  _joining ? null : _join,
+                )
+              : _primaryButton('Wait for Next Contest', null);
+    } else if (state == 'not_joined') {
+      title = 'Not in the current contest';
+      description = banner['message']?.toString() ??
+          'This contest has started. You must wait for the next contest.';
+      action = joinedNext
+          ? _primaryButton('Joined Next Contest', null)
+          : canJoinNext
+              ? _primaryButton(
+                  _joining ? 'Joining…' : 'Join Next Contest',
+                  _joining ? null : _join,
+                )
+              : _primaryButton('Wait for Next Contest', null);
+    } else if (state == 'completed') {
+      title = 'Contest completed';
+      description =
+          'This contest has finished. Check here for the next contest.';
+      action = joinedNext
+          ? _primaryButton('Joined Next Contest', null)
+          : canJoinNext
+              ? _primaryButton(
+                  _joining ? 'Joining…' : 'Join Next Contest',
+                  _joining ? null : _join,
+                )
+              : _primaryButton('Wait for Next Contest', null);
+    } else if (state == 'joined_upcoming') {
+      title = 'You joined the next contest';
+      description =
+          banner['message']?.toString() ?? 'Your next contest is coming soon.';
+      action = _primaryButton('Coming Soon', null);
     } else if (state == 'coming_soon') {
       title = 'Next contest coming soon';
       description = banner['message']?.toString() ??
@@ -360,7 +398,7 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
             _rule(
                 'If your streak breaks, you are out and must wait for the next contest.'),
             _rule(
-                'The contest continues until one active participant remains and wins.'),
+                'The contest continues while students maintain their streak.'),
           ],
         ),
       );
@@ -372,7 +410,7 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
         ? 'Participating'
         : status == 'disqualified'
             ? 'Streak Broken'
-            : 'Winner';
+            : 'Completed';
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(15),

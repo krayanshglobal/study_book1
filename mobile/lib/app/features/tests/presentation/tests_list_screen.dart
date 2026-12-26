@@ -82,6 +82,12 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
           ? historyData['items'] as List? ?? const []
           : const [];
       final list = mergeTestCatalogueWithResults(catalogue, resultHistory)
+          // Old league-only tests must not create a second contest card. New
+          // normal tests are practice/final and remain visible as usual.
+          .where((item) =>
+              item['legacy_league_test'] != true &&
+              item['test_type'] != 'mock' &&
+              item['test_type'] != 'dedication')
           .map(TestModel.fromJson)
           .toList();
       if (mounted) {

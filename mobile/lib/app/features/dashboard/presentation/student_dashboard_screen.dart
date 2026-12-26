@@ -350,9 +350,12 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                       const SizedBox(height: 16),
                     ],
 
-                    // Consistency League summary. Joining and attendance are
-                    // intentionally kept inside the challenge screen.
-                    if (_dedication?['banner'] is Map) ...[
+                    // The dashboard summary belongs only to students who
+                    // joined the contest that is currently running. Everyone
+                    // else can enter through the permanent View card on Tests.
+                    if (_dedication?['current_contest'] is Map &&
+                        _dedication?['participation'] is Map &&
+                        _dedication?['banner'] is Map) ...[
                       _ConsistencyLeagueBanner(
                         data: Map<String, dynamic>.from(
                             _dedication!['banner'] as Map),
@@ -1564,7 +1567,7 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = data['state']?.toString() ?? 'registration_closed';
     final enabled = data['button_enabled'] == true;
-    final active = state == 'active' || state == 'winner';
+    final active = state == 'active' || state == 'completed';
     const challengeLabel = 'CONSISTENCY LEAGUE CONTEST';
     final upcoming = data['upcoming'] is Map
         ? Map<String, dynamic>.from(data['upcoming'] as Map)

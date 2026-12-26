@@ -83,17 +83,26 @@ async def _current_and_next(db, now=None) -> tuple[dict | None, dict | None]:
     return (running[0] if running else None, upcoming[0] if upcoming else None)
 
 
-def _upcoming_payload(poll: dict | None) -> dict | None:
+def _upcoming_payload(
+    poll: dict | None, participation: dict | None = None
+) -> dict | None:
     if not poll:
         return None
     starts_at = contest_start(poll)
+    joined = participation is not None
     return {
         "_id": str(poll["_id"]),
         "title": _contest_label(poll),
         "label": "COMING SOON",
-        "message": f"Next contest starts {starts_at.strftime('%d %b %Y, %I:%M %p')} IST.",
+        "message": (
+            f"You joined the next contest. It starts "
+            f"{starts_at.strftime('%d %b %Y, %I:%M %p')} IST."
+            if joined
+            else f"Next contest starts {starts_at.strftime('%d %b %Y, %I:%M %p')} IST."
+        ),
         "starts_at": starts_at.isoformat(),
-        "registration_open": is_registration_open(poll=poll),
+        "joined": joined,
+        "registration_open": not joined and is_registration_open(poll=poll),
         "registration_message": _registration_message(poll),
     }
 
@@ -103,8 +112,9 @@ def _banner(
     participation: dict | None,
     upcoming: dict | None,
     contest_stats: dict | None = None,
+    upcoming_participation: dict | None = None,
 ) -> dict | None:
-    upcoming_payload = _upcoming_payload(upcoming)
+    upcoming_payload = _upcoming_payload(upcoming, upcoming_participation)
     maintaining_percentage = float((contest_stats or {}).get("maintaining_percentage") or 0)
     if poll and participation:
         status = participation.get("status")
@@ -137,11 +147,11 @@ def _banner(
             }
         if status == STATUS_COMPLETED:
             return {
-                "state": "winner",
-                "status_label": "Contest Winner",
+                "state": "completed",
+                "status_label": "Contest Completed",
                 "status_color": "green",
                 "title": _contest_label(poll),
-                "message": "Congratulations! You were the last participant with an active streak.",
+                "message": "This contest has finished. Check here for the next contest.",
                 "streak_days": int(participation.get("consecutive_participation_days") or 0),
                 "maintaining_percentage": maintaining_percentage,
                 "button_label": "View Contest",
@@ -162,6 +172,18 @@ def _banner(
             "upcoming": upcoming_payload,
         }
     if upcoming:
+        if upcoming_participation:
+            return {
+                "state": "joined_upcoming",
+                "status_label": "Joined Next Contest",
+                "status_color": "red",
+                "title": _contest_label(upcoming),
+                "message": upcoming_payload["message"],
+                "streak_days": 0,
+                "button_label": "Coming Soon",
+                "button_enabled": False,
+                "upcoming": upcoming_payload,
+            }
         can_join = is_registration_open(poll=upcoming)
         return {
             "state": "registration_open" if can_join else "coming_soon",
@@ -187,6 +209,8 @@ async def consistency_status(user=Depends(get_current_user)):
     await evaluate_all_active_participations(db)
     current, upcoming = await _current_and_next(db)
     participation = None
+    upcoming_participation = None
+    display_participation = None
     display_poll = current
     contest_stats = None
     if current:
@@ -203,12 +227,13 @@ async def consistency_status(user=Depends(get_current_user)):
         participation = await db.dedication_participations.find_one({
             "user_id": str(user["_id"]), "poll_id": str(current["_id"])
         })
-    if not display_poll:
-        participation = await db.dedication_participations.find_one(
-            {"user_id": str(user["_id"]), "status": STATUS_COMPLETED}, sort=[("won_at", -1)]
-        )
-        if participation and ObjectId.is_valid(str(participation.get("poll_id") or "")):
-            display_poll = await db.dedication_polls.find_one({"_id": ObjectId(participation["poll_id"])})
+        display_participation = participation
+    if upcoming:
+        upcoming_participation = await db.dedication_participations.find_one({
+            "user_id": str(user["_id"]), "poll_id": str(upcoming["_id"])
+        })
+    if not current and upcoming_participation:
+        participation = upcoming_participation
     return {
         "server_date": ist_now().date().isoformat(),
         "poll": public_document(display_poll),
@@ -217,8 +242,15 @@ async def consistency_status(user=Depends(get_current_user)):
         "registration_open": bool(upcoming and is_registration_open(poll=upcoming)),
         "registration_message": _registration_message(upcoming) if upcoming else "No next contest scheduled.",
         "participation": public_document(participation),
+        "next_participation": public_document(upcoming_participation),
         "contest_stats": contest_stats,
-        "banner": _banner(display_poll, participation, upcoming, contest_stats),
+        "banner": _banner(
+            display_poll,
+            display_participation,
+            upcoming,
+            contest_stats,
+            upcoming_participation,
+        ),
     }
 
 
@@ -253,7 +285,10 @@ async def join_next_contest(user=Depends(get_current_user)):
     except DuplicateKeyError as exc:
         raise HTTPException(status_code=409, detail="You have already joined this contest") from exc
     document["_id"] = result.inserted_id
-    return {"participation": public_document(document), "banner": _banner(None, None, poll)}
+    return {
+        "participation": public_document(document),
+        "banner": _banner(None, None, poll, None, document),
+    }
 
 
 @router.get("/api/dedication/history", include_in_schema=False)

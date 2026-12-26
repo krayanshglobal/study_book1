@@ -268,6 +268,14 @@ class TestPublishedTestNotifications(IsolatedAsyncioTestCase):
                 "is_published": False,
                 "created_at": "2030-01-04T00:00:00+00:00",
             },
+            {
+                "_id": ObjectId(),
+                "title": "Retired League Test",
+                "class_level": "10",
+                "test_type": "dedication",
+                "is_published": True,
+                "created_at": "2030-01-05T00:00:00+00:00",
+            },
         ])
 
         with patch.object(server, "db", db):
@@ -354,7 +362,7 @@ class TestCompletedTestResultVisibility(IsolatedAsyncioTestCase):
             result["items"][0]["test"]["title"], "Completed History Test"
         )
 
-    async def test_submitted_mock_stays_in_test_list_with_result_metadata(self):
+    async def test_retired_league_test_does_not_create_second_student_card(self):
         import server
 
         test_id = ObjectId()
@@ -399,11 +407,8 @@ class TestCompletedTestResultVisibility(IsolatedAsyncioTestCase):
                 },
             )
 
-        self.assertEqual(result["total"], 1)
-        self.assertEqual(len(result["items"]), 1)
-        self.assertEqual(result["items"][0]["_id"], str(test_id))
-        self.assertEqual(result["items"][0]["my_score"], 8.0)
-        self.assertIsNotNone(result["items"][0]["my_attempt_id"])
+        self.assertEqual(result["total"], 0)
+        self.assertEqual(result["items"], [])
 
     async def test_submitted_result_remains_visible_after_test_is_unpublished(self):
         import server

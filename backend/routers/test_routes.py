@@ -24,6 +24,7 @@ def _ser(x):
     x = dict(x)
     x["_id"] = str(x["_id"])
     if x.get("test_type") in DEDICATION_TYPES:
+        x["legacy_league_test"] = True
         x["test_type"] = "practice"
     return x
 
@@ -176,6 +177,9 @@ async def list_tests(
             q["$or"].append({"_id": {"$in": submitted_test_ids}})
         if user.get("class_level"):
             q["class_level"] = user["class_level"]
+        # mock/dedication are retired league-only records. The league now
+        # observes ordinary activity and must not create a second test card.
+        q["test_type"] = {"$nin": list(DEDICATION_TYPES)}
     else:
         if class_level:
             q["class_level"] = class_level
@@ -243,6 +247,7 @@ async def upcoming(user=Depends(get_current_user)):
         q["class_level"] = user["class_level"]
 
     if user.get("role") == "student":
+        q["$and"].append({"test_type": {"$nin": list(DEDICATION_TYPES)}})
         submitted_test_ids = []
         async for attempt in db.test_attempts.find(
             {
@@ -289,6 +294,7 @@ async def test_notifications(
     query = {
         "is_published": True,
         "class_level": user["class_level"],
+        "test_type": {"$nin": list(DEDICATION_TYPES)},
     }
     projection = {
         "title": 1,

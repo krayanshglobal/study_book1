@@ -99,12 +99,10 @@ class StudentDashboardScreen extends ConsumerStatefulWidget {
 
 class _State extends ConsumerState<StudentDashboardScreen> {
   List _upcoming = [];
-  List _lb = [];
   Map? _refs;
   List _announcements = [];
   Map<String, dynamic>? _dedication;
   List<PromoModel> _promos = [];
-  double _testPoints = 0;
   int _activePromoIndex = 0;
   Map<String, String> _promoTimes = {};
   // Render the cached profile and page shell immediately. Network-backed
@@ -155,14 +153,11 @@ class _State extends ConsumerState<StudentDashboardScreen> {
   }
 
   Future<void> _load() async {
-    final user = ref.read(authProvider).user;
     List upcoming = [];
-    List leaderboard = [];
     Map? referrals;
     List announcements = [];
     Map<String, dynamic>? dedication;
     List<PromoModel> promos = [];
-    double testPoints = 0;
 
     Future<dynamic> safeGet(
       String endpoint, {
@@ -179,25 +174,9 @@ class _State extends ConsumerState<StudentDashboardScreen> {
       }
     }
 
-    final isPremium = user?.subscriptionActive == true;
     final responses = await Future.wait<dynamic>([
       safeGet(ApiEndpoints.upcomingTests),
       safeGet(ApiEndpoints.dedicationStatus),
-      isPremium
-          ? safeGet(
-              ApiEndpoints.leaderboard,
-              queryParameters: {
-                'class_level': user?.classLevel,
-                'limit': 5,
-              },
-            )
-          : Future<dynamic>.value(null),
-      isPremium
-          ? safeGet(
-              ApiEndpoints.myTestResults,
-              queryParameters: const {'limit': 100},
-            )
-          : Future<dynamic>.value(null),
       safeGet(ApiEndpoints.myReferrals),
       safeGet(ApiEndpoints.announcements),
       safeGet(ApiEndpoints.promos),
@@ -211,26 +190,13 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     if (dedicationData is Map) {
       dedication = Map<String, dynamic>.from(dedicationData);
     }
-    final leaderboardData = responses[2];
-    if (leaderboardData is Map) {
-      leaderboard = leaderboardData['items'] as List? ?? const [];
-    }
-    final testResultsData = responses[3];
-    if (testResultsData is Map) {
-      final results = testResultsData['items'] as List? ?? const [];
-      testPoints = results.fold<double>(
-        0,
-        (sum, result) =>
-            sum + ((result as Map)['score'] as num? ?? 0).toDouble(),
-      );
-    }
-    final referralData = responses[4];
+    final referralData = responses[2];
     if (referralData is Map) referrals = referralData;
-    final announcementData = responses[5];
+    final announcementData = responses[3];
     if (announcementData is Map) {
       announcements = announcementData['items'] as List? ?? const [];
     }
-    final promoData = responses[6];
+    final promoData = responses[4];
     if (promoData is Map) {
       promos = (promoData['items'] as List? ?? const [])
           .map((item) => PromoModel.fromJson(item))
@@ -240,12 +206,10 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     if (!mounted) return;
     setState(() {
       _upcoming = upcoming;
-      _lb = leaderboard;
       _refs = referrals;
       _announcements = announcements;
       _dedication = dedication;
       _promos = promos;
-      _testPoints = testPoints;
       if (_promos.isEmpty) {
         _activePromoIndex = 0;
       } else if (_activePromoIndex >= _promos.length) {
@@ -269,8 +233,6 @@ class _State extends ConsumerState<StudentDashboardScreen> {
         .length;
     final now = DateTime.now().toUtc();
     final firstName = user?.name.split(' ').first ?? '';
-    final myRank = _lb.indexWhere((x) => x['user_id'] == user?.id);
-    final rankStr = myRank >= 0 ? '#${myRank + 1}' : '—';
 
     // Consistency League attendance stays inside View Challenge. The standard
     // dashboard schedule therefore advertises final tests only.
@@ -404,8 +366,6 @@ class _State extends ConsumerState<StudentDashboardScreen> {
 
                     // ── 5. Statistics 2×2 Grid ────────────────────────────
                     _StatisticsGrid(
-                      points: _testPoints,
-                      rankStr: rankStr,
                       referralCount: _refs?['count'] ?? 0,
                       referralCode: referralCode,
                     ),
@@ -460,15 +420,6 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                     const SizedBox(height: 20),
 
                     // ── 7. Your Ranking card ──────────────────────────────
-                    _YourRankingCard(
-                      rank: myRank >= 0 ? myRank + 1 : null,
-                      points: _testPoints,
-                      isPremium: isPremium,
-                      onViewAll: () =>
-                          context.push(isPremium ? '/leaderboard' : '/pricing'),
-                    ),
-                    const SizedBox(height: 16),
-
                     // ── 8. Continue Learning CTAs ──────────────────────────
                     _GradientCTA(
                       gradient: AppColors.blueVioletGradient,
@@ -2122,21 +2073,16 @@ class _DailyNotificationIcon extends StatelessWidget {
 }
 
 class _StatisticsGrid extends StatelessWidget {
-  final num points;
-  final String rankStr;
   final int referralCount;
   final String referralCode;
 
   const _StatisticsGrid({
-    required this.points,
-    required this.rankStr,
     required this.referralCount,
     required this.referralCode,
   });
 
   @override
   Widget build(BuildContext context) {
-    final pointsLabel = _formatPointValue(points);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2157,24 +2103,6 @@ class _StatisticsGrid extends StatelessWidget {
               spacing: 12,
               runSpacing: 12,
               children: [
-                SizedBox(
-                  width: cardWidth,
-                  child: StatCard(
-                    icon: Icons.emoji_events_rounded,
-                    label: 'Total Points',
-                    value: pointsLabel,
-                    iconColor: AppColors.violet,
-                  ),
-                ),
-                SizedBox(
-                  width: cardWidth,
-                  child: StatCard(
-                    icon: Icons.trending_up_rounded,
-                    label: 'Class Rank',
-                    value: rankStr,
-                    iconColor: AppColors.blue,
-                  ),
-                ),
                 SizedBox(
                   width: cardWidth,
                   child: StatCard(
@@ -2780,6 +2708,9 @@ class _TestReminderBanner extends StatelessWidget {
 // Your Ranking card — compact, shows only the logged-in student's stats
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Retained only for compatibility with older hot-reload sessions. It is no
+// longer mounted anywhere on the dashboard.
+// ignore: unused_element
 class _YourRankingCard extends StatelessWidget {
   /// 1-based rank position, or null if not ranked yet.
   final int? rank;

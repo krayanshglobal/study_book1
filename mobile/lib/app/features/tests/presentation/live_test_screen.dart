@@ -10,7 +10,6 @@ import '../../../core/config/app_config.dart';
 import '../../../core/models/question_model.dart';
 import '../../../core/models/test_model.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../common/widgets/app_logo.dart';
 import '../../common/widgets/shared_widgets.dart';
 import '../providers/test_provider.dart';
 
@@ -49,6 +48,7 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
   Duration _remaining = Duration.zero;
   bool _loading = true;
   bool _submitting = false;
+  bool _exitDialogOpen = false;
 
   @override
   void initState() {
@@ -119,23 +119,16 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
       final r = await dioClient.post(ApiEndpoints.submitTest(widget.testId),
           data: payload);
       if (!mounted) return;
-      final isConsistencyLeague = _test?.testType == 'dedication';
       showToast(
         context,
-        isConsistencyLeague
-            ? 'Participation recorded: ${r.data['attempted_questions'] ?? _answeredCount}/${r.data['total_questions'] ?? _questions.length} questions attempted.'
-            : auto
-                ? 'Time up — submitted.'
-                : 'Submitted. Score ${r.data['score']}/${r.data['total_marks']}',
+        auto
+            ? 'Time up — submitted.'
+            : 'Submitted. Score ${r.data['score']}/${r.data['total_marks']}',
       );
       ref.read(completedTestIdsProvider.notifier).update(
             (completed) => {...completed, widget.testId},
           );
-      if (isConsistencyLeague) {
-        context.go('/consistency-league');
-      } else {
-        context.go('/tests/${widget.testId}/result');
-      }
+      context.go('/tests/${widget.testId}/result');
     } catch (e) {
       if (mounted) {
         setState(() => _submitting = false);
@@ -170,6 +163,49 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
     });
   }
 
+  Future<void> _requestExit() async {
+    if (_exitDialogOpen || !mounted) return;
+    _exitDialogOpen = true;
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          'Quit Test?',
+          style: GoogleFonts.fraunces(
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        content: Text(
+          'Are you sure you want to exit the test? Unsubmitted answers will be lost.',
+          style: GoogleFonts.inter(fontSize: 14, color: AppColors.slate700),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Resume Test'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Quit Test'),
+          ),
+        ],
+      ),
+    );
+
+    _exitDialogOpen = false;
+    if (confirm != true || !mounted) return;
+
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/tests');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading || _test == null) {
@@ -186,38 +222,7 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
-        final confirm = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            title: Text('Quit Test?',
-                style: GoogleFonts.fraunces(
-                    fontSize: 20, fontWeight: FontWeight.w600)),
-            content: Text(
-                'Are you sure you want to exit the test? Unsubmitted answers will be lost.',
-                style:
-                    GoogleFonts.inter(fontSize: 14, color: AppColors.slate700)),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Resume Test')),
-              ElevatedButton(
-                style:
-                    ElevatedButton.styleFrom(backgroundColor: AppColors.error),
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Quit Exam'),
-              ),
-            ],
-          ),
-        );
-        if (confirm == true && context.mounted) {
-          if (context.canPop()) {
-            context.pop();
-          } else {
-            context.go('/tests');
-          }
-        }
+        await _requestExit();
       },
       child: Scaffold(
         backgroundColor: AppColors.background,
@@ -225,10 +230,18 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
           backgroundColor: AppColors.white,
           elevation: 0,
           automaticallyImplyLeading: false,
+          leading: IconButton(
+            tooltip: 'Back to tests',
+            onPressed: _requestExit,
+            icon: const Icon(
+              Icons.arrow_back_ios_new_rounded,
+              color: AppColors.navy,
+              size: 20,
+            ),
+          ),
+          titleSpacing: 0,
           title: Row(
             children: [
-              const AppLogo(size: 32),
-              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   '$_answeredCount/${_questions.length} answered',

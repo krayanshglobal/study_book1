@@ -380,8 +380,8 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
         return 'No flashcards created for this topic yet.';
       case 'video lessons':
         return 'No video lessons available for this topic.';
-      case 'dedication tests':
-        return 'No Consistency League tests published for this subject.';
+      case 'tests':
+        return 'No tests published for this subject.';
       case 'doubts':
         return 'No doubts posted yet. Be the first to ask!';
       default:
@@ -1158,8 +1158,7 @@ class _ExplorerScreenState extends ConsumerState<ExplorerScreen>
                           ),
                           _TestsTab(
                               tests: _filteredTests,
-                              emptyMessage:
-                                  _getEmptyMessage('dedication tests'),
+                              emptyMessage: _getEmptyMessage('tests'),
                               isPremium: _isPremium),
                           _DoubtsTab(
                             discussions: _filteredDiscussions,

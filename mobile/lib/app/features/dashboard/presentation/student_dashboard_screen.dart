@@ -107,7 +107,9 @@ class _State extends ConsumerState<StudentDashboardScreen> {
   double _testPoints = 0;
   int _activePromoIndex = 0;
   Map<String, String> _promoTimes = {};
-  bool _loading = true;
+  // Render the cached profile and page shell immediately. Network-backed
+  // cards fill in independently instead of holding the entire dashboard.
+  bool _loading = false;
   Timer? _promoTimer;
   Timer? _promoSlideTimer;
 
@@ -116,9 +118,9 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     super.initState();
     // Silently refresh user profile so that premium badges and quick-access
     // cards on the dashboard always show the current subscription state.
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await ref.read(authProvider.notifier).refreshSilently();
-      if (mounted) await _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(ref.read(authProvider.notifier).refreshSilently());
+      unawaited(_load());
     });
   }
 
@@ -160,70 +162,93 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     List announcements = [];
     Map<String, dynamic>? dedication = {
       'banner': {
-        'state': 'registration_closed',
-        'status_label': 'Registration Closed',
-        'title': 'Monthly Consistency League',
+        'state': 'no_contest',
+        'status_label': 'Not in a Contest',
+        'status_color': 'red',
+        'title': 'Consistency League',
         'message':
-            'Registration is currently closed. Check the admin-defined window.',
-        'button_label': 'View Challenge',
+            'No contest is scheduled yet. Normal tests remain available.',
+        'button_label': 'View Contest',
         'button_enabled': true,
-        'dedication_percentage': 0,
         'streak_days': 0,
-        'remaining_days': 0,
-        'today_status': 'not_joined',
+        'upcoming': null,
       },
     };
     List<PromoModel> promos = [];
     double testPoints = 0;
 
-    // Consistency League tests are open to participants independent of the
-    // premium plan, so their schedule and status are always requested.
-    try {
-      final response = await dioClient.get(ApiEndpoints.upcomingTests);
-      upcoming = response.data['items'] ?? [];
-    } catch (_) {}
-    try {
-      final response = await dioClient.get(ApiEndpoints.dedicationStatus);
-      dedication = Map<String, dynamic>.from(response.data as Map);
-    } catch (_) {}
-
-    // Other premium dashboard data remains plan-gated.
-    if (user?.subscriptionActive == true) {
-      try {
-        final response = await dioClient.get(ApiEndpoints.leaderboard,
-            queryParameters: {'class_level': user?.classLevel, 'limit': 5});
-        leaderboard = response.data['items'] ?? [];
-      } catch (_) {}
+    Future<dynamic> safeGet(
+      String endpoint, {
+      Map<String, dynamic>? queryParameters,
+    }) async {
       try {
         final response = await dioClient.get(
-          ApiEndpoints.myTestResults,
-          queryParameters: const {'limit': 100},
+          endpoint,
+          queryParameters: queryParameters,
         );
-        final results = response.data['items'] as List? ?? const [];
-        testPoints = results.fold<double>(
-          0,
-          (sum, result) =>
-              sum + ((result as Map)['score'] as num? ?? 0).toDouble(),
-        );
+        return response.data;
       } catch (_) {
-        // Never fall back to legacy seeded profile points.
-        testPoints = 0;
+        return null;
       }
     }
-    try {
-      final response = await dioClient.get(ApiEndpoints.myReferrals);
-      referrals = response.data as Map;
-    } catch (_) {}
-    try {
-      final response = await dioClient.get(ApiEndpoints.announcements);
-      announcements = response.data['items'] ?? [];
-    } catch (_) {}
-    try {
-      final response = await dioClient.get(ApiEndpoints.promos);
-      promos = (response.data['items'] as List? ?? [])
-          .map((e) => PromoModel.fromJson(e))
+
+    final isPremium = user?.subscriptionActive == true;
+    final responses = await Future.wait<dynamic>([
+      safeGet(ApiEndpoints.upcomingTests),
+      safeGet(ApiEndpoints.dedicationStatus),
+      isPremium
+          ? safeGet(
+              ApiEndpoints.leaderboard,
+              queryParameters: {
+                'class_level': user?.classLevel,
+                'limit': 5,
+              },
+            )
+          : Future<dynamic>.value(null),
+      isPremium
+          ? safeGet(
+              ApiEndpoints.myTestResults,
+              queryParameters: const {'limit': 100},
+            )
+          : Future<dynamic>.value(null),
+      safeGet(ApiEndpoints.myReferrals),
+      safeGet(ApiEndpoints.announcements),
+      safeGet(ApiEndpoints.promos),
+    ]);
+
+    final upcomingData = responses[0];
+    if (upcomingData is Map) {
+      upcoming = upcomingData['items'] as List? ?? const [];
+    }
+    final dedicationData = responses[1];
+    if (dedicationData is Map) {
+      dedication = Map<String, dynamic>.from(dedicationData);
+    }
+    final leaderboardData = responses[2];
+    if (leaderboardData is Map) {
+      leaderboard = leaderboardData['items'] as List? ?? const [];
+    }
+    final testResultsData = responses[3];
+    if (testResultsData is Map) {
+      final results = testResultsData['items'] as List? ?? const [];
+      testPoints = results.fold<double>(
+        0,
+        (sum, result) =>
+            sum + ((result as Map)['score'] as num? ?? 0).toDouble(),
+      );
+    }
+    final referralData = responses[4];
+    if (referralData is Map) referrals = referralData;
+    final announcementData = responses[5];
+    if (announcementData is Map) {
+      announcements = announcementData['items'] as List? ?? const [];
+    }
+    final promoData = responses[6];
+    if (promoData is Map) {
+      promos = (promoData['items'] as List? ?? const [])
+          .map((item) => PromoModel.fromJson(item))
           .toList();
-    } catch (_) {}
+    }
 
     if (!mounted) return;
     setState(() {
@@ -264,7 +289,6 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     // dashboard schedule therefore advertises final tests only.
     Map? soonest;
     DateTime? soonestStart, soonestEnd;
-    bool isAnytimeMock = false;
     for (final t in _upcoming) {
       if (t['test_type'] == 'mock' || t['test_type'] == 'dedication') continue;
       final start = _parseTestTime(t, 'start_time');
@@ -280,16 +304,14 @@ class _State extends ConsumerState<StudentDashboardScreen> {
         soonestEnd != null ? soonestEnd.difference(now) : Duration.zero;
     final msToStart =
         soonestStart != null ? soonestStart.difference(now) : Duration.zero;
-    final isLive = isAnytimeMock ||
-        (soonest != null &&
-            soonestStart != null &&
-            soonestEnd != null &&
-            !now.isBefore(soonestStart) &&
-            !now.isAfter(soonestEnd));
-    final showReminder = isAnytimeMock ||
-        (soonest != null &&
-            !msToStart.isNegative &&
-            msToStart < const Duration(hours: 24));
+    final isLive = soonest != null &&
+        soonestStart != null &&
+        soonestEnd != null &&
+        !now.isBefore(soonestStart) &&
+        !now.isAfter(soonestEnd);
+    final showReminder = soonest != null &&
+        !msToStart.isNegative &&
+        msToStart < const Duration(hours: 24);
 
     final currentPromo = _promos.isNotEmpty ? _promos[_activePromoIndex] : null;
 
@@ -357,7 +379,6 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                       _TestReminderBanner(
                         soonest: soonest,
                         isLive: isLive,
-                        isAnytimeMock: isAnytimeMock,
                         msToEnd: msToEnd,
                         msToStart: msToStart,
                         onTap: () => context
@@ -374,7 +395,6 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                     _TestScheduleCard(
                       soonest: soonest,
                       soonestStart: soonestStart,
-                      isAnytimeMock: isAnytimeMock,
                       // Tests is a different stateful-shell branch. Use `go`
                       // so the bottom navigation switches to the Tests tab
                       // instead of stacking it over the current tab.
@@ -1557,19 +1577,20 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = data['state']?.toString() ?? 'registration_closed';
     final enabled = data['button_enabled'] == true;
-    final active = state == 'active';
-    final percentage = (data['dedication_percentage'] as num? ?? 0).toDouble();
-    final monthLabel = data['challenge_month_label']?.toString().trim();
-    final challengeLabel = monthLabel == null || monthLabel.isEmpty
-        ? 'MONTHLY CHALLENGE'
-        : '${monthLabel.toUpperCase()} CHALLENGE';
+    final active = state == 'active' || state == 'winner';
+    const challengeLabel = 'CONSISTENCY LEAGUE CONTEST';
+    final upcoming = data['upcoming'] is Map
+        ? Map<String, dynamic>.from(data['upcoming'] as Map)
+        : null;
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF111E55), Color(0xFF4338CA), Color(0xFF7C3AED)],
+        gradient: LinearGradient(
+          colors: active
+              ? const [Color(0xFF065F46), Color(0xFF059669), Color(0xFF10B981)]
+              : const [Color(0xFF991B1B), Color(0xFFDC2626), Color(0xFFEF4444)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -1618,7 +1639,7 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
                 ),
               ),
               if (active)
-                Text('${percentage.toStringAsFixed(1)}%',
+                Text('${data['streak_days'] ?? 0}-day streak',
                     style: GoogleFonts.fraunces(
                         fontSize: 23,
                         fontWeight: FontWeight.w700,
@@ -1636,37 +1657,46 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
             decoration: BoxDecoration(
-              color: Colors.white.withAlpha(25),
+              color: active ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
               borderRadius: BorderRadius.circular(99),
             ),
             child: Text(data['status_label']?.toString() ?? 'Not Joined',
                 style: GoogleFonts.inter(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
-                    color: Colors.white)),
+                    color: active
+                        ? const Color(0xFF166534)
+                        : const Color(0xFF991B1B))),
           ),
           if (active) ...[
             const SizedBox(height: 13),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                minHeight: 7,
-                value: (percentage / 100).clamp(0.0, 1.0).toDouble(),
-                backgroundColor: Colors.white.withAlpha(35),
-                valueColor:
-                    const AlwaysStoppedAnimation<Color>(Color(0xFFFBBF24)),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                _ConsistencyMetric(
-                    label: 'STREAK', value: '${data['streak_days'] ?? 0} days'),
-                const SizedBox(width: 24),
-                _ConsistencyMetric(
-                    label: 'REMAINING',
-                    value: '${data['remaining_days'] ?? 0} days'),
-              ],
+            _ConsistencyMetric(
+                label: 'CURRENT STREAK',
+                value: '${data['streak_days'] ?? 0}-day streak'),
+          ],
+          if (upcoming != null) ...[
+            const SizedBox(height: 13),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(28),
+                  borderRadius: BorderRadius.circular(10)),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('COMING SOON',
+                        style: GoogleFonts.inter(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.3,
+                            color: const Color(0xFFFDE68A))),
+                    Text(
+                        upcoming['message']?.toString() ??
+                            'Next contest coming soon',
+                        style: GoogleFonts.inter(
+                            fontSize: 11, color: Colors.white)),
+                  ]),
             ),
           ],
           const SizedBox(height: 15),
@@ -1722,13 +1752,11 @@ class _ConsistencyMetric extends StatelessWidget {
 class _TestScheduleCard extends StatelessWidget {
   final Map? soonest;
   final DateTime? soonestStart;
-  final bool isAnytimeMock;
   final VoidCallback onViewSchedule;
 
   const _TestScheduleCard({
     required this.soonest,
     required this.soonestStart,
-    required this.isAnytimeMock,
     required this.onViewSchedule,
   });
 
@@ -1796,19 +1824,7 @@ class _TestScheduleCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                if (isAnytimeMock) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    'Available anytime until the admin unpublishes it',
-                    style: GoogleFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.blue,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ] else if (soonestStart != null) ...[
+                if (soonestStart != null) ...[
                   const SizedBox(height: 3),
                   Row(
                     children: [
@@ -2661,7 +2677,6 @@ class _GradientCTA extends StatelessWidget {
 class _TestReminderBanner extends StatelessWidget {
   final Map? soonest;
   final bool isLive;
-  final bool isAnytimeMock;
   final Duration msToEnd;
   final Duration msToStart;
   final VoidCallback onTap;
@@ -2669,7 +2684,6 @@ class _TestReminderBanner extends StatelessWidget {
   const _TestReminderBanner({
     required this.soonest,
     required this.isLive,
-    required this.isAnytimeMock,
     required this.msToEnd,
     required this.msToStart,
     required this.onTap,
@@ -2712,11 +2726,7 @@ class _TestReminderBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isAnytimeMock
-                      ? 'CONSISTENCY LEAGUE TEST AVAILABLE'
-                      : isLive
-                          ? 'TEST IS LIVE'
-                          : 'UPCOMING TEST',
+                  isLive ? 'TEST IS LIVE' : 'UPCOMING TEST',
                   style: GoogleFonts.inter(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
@@ -2734,9 +2744,8 @@ class _TestReminderBanner extends StatelessWidget {
                     children: [
                       TextSpan(text: (soonest?['title'] as String?) ?? ''),
                       TextSpan(
-                        text: isAnytimeMock
-                            ? ' — attend anytime'
-                            : ' — ${isLive ? 'ends ${_fmtCountdown(msToEnd)}' : _fmtCountdown(msToStart)}',
+                        text:
+                            ' — ${isLive ? 'ends ${_fmtCountdown(msToEnd)}' : _fmtCountdown(msToStart)}',
                         style: GoogleFonts.inter(
                             fontSize: 13,
                             color: AppColors.slate500,

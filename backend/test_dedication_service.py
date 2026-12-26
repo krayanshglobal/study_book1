@@ -1,5 +1,4 @@
-"""Regression tests for the backend-owned Dedication Test lifecycle."""
-
+"""Regression tests for the last-participant-standing contest lifecycle."""
 from copy import deepcopy
 from datetime import datetime, timezone
 from unittest import IsolatedAsyncioTestCase
@@ -8,9 +7,12 @@ from bson import ObjectId
 
 from dedication_service import (
     STATUS_ACTIVE,
+    STATUS_COMPLETED,
     STATUS_DISQUALIFIED,
-    add_one_calendar_month,
+    contest_phase,
+    evaluate_all_active_participations,
     evaluate_participation,
+    finalize_contest_if_ready,
     is_registration_open,
 )
 
@@ -39,8 +41,7 @@ class _Cursor:
 
 
 class _Result:
-    matched_count = 1
-    modified_count = 1
+    matched_count = modified_count = 1
 
 
 class _Collection:
@@ -54,7 +55,9 @@ class _Collection:
             if isinstance(expected, dict):
                 if "$in" in expected and actual not in expected["$in"]:
                     return False
-                if "$gt" in expected and (actual is None or actual <= expected["$gt"]):
+                if "$gte" in expected and (actual is None or actual < expected["$gte"]):
+                    return False
+                if "$lt" in expected and (actual is None or actual >= expected["$lt"]):
                     return False
                 continue
             if actual != expected:
@@ -62,14 +65,7 @@ class _Collection:
         return True
 
     def find(self, query, projection=None):
-        documents = [item for item in self.documents if self._matches(item, query)]
-        if projection:
-            fields = {key for key, included in projection.items() if included}
-            documents = [
-                {key: value for key, value in item.items() if key == "_id" or key in fields}
-                for item in documents
-            ]
-        return _Cursor(documents)
+        return _Cursor([item for item in self.documents if self._matches(item, query)])
 
     async def find_one(self, query, sort=None):
         matches = [item for item in self.documents if self._matches(item, query)]
@@ -77,168 +73,106 @@ class _Collection:
             matches = _Cursor(matches).sort(sort).documents
         return deepcopy(matches[0]) if matches else None
 
+    async def count_documents(self, query):
+        return sum(1 for item in self.documents if self._matches(item, query))
+
     async def update_one(self, query, update, upsert=False):
         for item in self.documents:
             if self._matches(item, query):
                 item.update(deepcopy(update.get("$set", {})))
                 for key, value in update.get("$addToSet", {}).items():
-                    item.setdefault(key, [])
-                    if value not in item[key]:
+                    if value not in item.setdefault(key, []):
                         item[key].append(value)
                 return _Result()
         if upsert:
-            document = deepcopy(query)
-            document.update(deepcopy(update.get("$set", {})))
-            document["_id"] = ObjectId()
-            self.documents.append(document)
+            item = deepcopy(query)
+            item.update(deepcopy(update.get("$set", {})))
+            item["_id"] = ObjectId()
+            self.documents.append(item)
         return _Result()
 
 
 class _Database:
-    def __init__(self, *, tests=None, attempts=None, records=None, participations=None):
-        self.tests = _Collection(tests)
-        self.test_attempts = _Collection(attempts)
-        self.dedication_daily_records = _Collection(records)
+    def __init__(self, *, polls=None, participations=None, users=None, questions=None, tests=None, records=None):
+        self.dedication_polls = _Collection(polls)
         self.dedication_participations = _Collection(participations)
+        self.dedication_daily_records = _Collection(records)
+        self.users = _Collection(users)
+        self.question_attempts = _Collection(questions)
+        self.test_attempts = _Collection(tests)
 
 
-def _participation():
+def _poll(start="2026-01-05"):
     return {
-        "_id": ObjectId(),
-        "user_id": "student-1",
-        "poll_id": str(ObjectId()),
-        "status": STATUS_ACTIVE,
-        "join_date": "2026-01-05",
-        "joined_at": "2026-01-05T04:30:00+00:00",
-        "expires_at": "2026-02-05T04:30:00+00:00",
+        "_id": ObjectId(), "title": "Contest", "is_active": True,
+        "contest_start_date": start, "contest_start_time": "00:00",
+        "registration_start_date": "2026-01-01", "registration_start_time": "00:00",
+        "registration_end_date": "2026-01-04", "registration_end_time": "23:59",
     }
 
 
-class TestDedicationLifecycle(IsolatedAsyncioTestCase):
-    def test_registration_window_and_calendar_month(self):
-        self.assertTrue(is_registration_open(datetime(2026, 1, 10, 10, tzinfo=timezone.utc)))
-        self.assertFalse(is_registration_open(datetime(2026, 1, 11, 10, tzinfo=timezone.utc)))
-        custom_poll = {
-            "registration_start_date": "2026-01-05",
-            "registration_start_time": "09:00",
-            "registration_end_date": "2026-01-12",
-            "registration_end_time": "18:00",
-        }
-        self.assertFalse(
-            is_registration_open(datetime(2026, 1, 5, 3, 29, tzinfo=timezone.utc), custom_poll)
-        )
-        self.assertTrue(
-            is_registration_open(datetime(2026, 1, 5, 3, 30, tzinfo=timezone.utc), custom_poll)
-        )
-        self.assertTrue(
-            is_registration_open(datetime(2026, 1, 12, 12, 30, tzinfo=timezone.utc), custom_poll)
-        )
-        self.assertFalse(
-            is_registration_open(datetime(2026, 1, 12, 12, 31, tzinfo=timezone.utc), custom_poll)
-        )
-        joined = datetime(2026, 1, 31, 9, tzinfo=timezone.utc)
-        self.assertEqual(add_one_calendar_month(joined).date().isoformat(), "2026-02-28")
+def _participant(poll, user="student-1"):
+    return {
+        "_id": ObjectId(), "user_id": user, "poll_id": str(poll["_id"]),
+        "status": STATUS_ACTIVE, "join_date": "2026-01-03",
+        "joined_at": "2026-01-03T04:30:00+00:00", "missed_dates": [],
+    }
 
-    async def test_no_test_day_does_not_break_participation(self):
-        participation = _participation()
-        db = _Database(participations=[participation])
+
+class TestConsistencyContestLifecycle(IsolatedAsyncioTestCase):
+    def test_registration_closes_when_contest_starts(self):
+        poll = _poll()
+        self.assertTrue(is_registration_open(datetime(2026, 1, 4, 10, tzinfo=timezone.utc), poll))
+        self.assertFalse(is_registration_open(datetime(2026, 1, 5, 0, tzinfo=timezone.utc), poll))
+        self.assertEqual(contest_phase(poll, datetime(2026, 1, 5, 0, tzinfo=timezone.utc)), "running")
+
+    async def test_normal_question_activity_keeps_streak(self):
+        poll = _poll()
+        participant = _participant(poll)
+        db = _Database(
+            polls=[poll], participations=[participant],
+            questions=[{"user_id": "student-1", "solved_at": "2026-01-05T08:00:00+00:00"}],
+        )
         result = await evaluate_participation(
-            db,
-            participation,
-            {"_id": "student-1", "class_level": "10"},
+            db, participant, {"_id": "student-1", "class_level": "10"},
             now=datetime(2026, 1, 6, 6, tzinfo=timezone.utc),
         )
         self.assertEqual(result["status"], STATUS_ACTIVE)
-        self.assertEqual(db.dedication_daily_records.documents[0]["status"], "no_test")
-
-    async def test_missed_required_day_disqualifies_student(self):
-        participation = _participation()
-        test_id = ObjectId()
-        db = _Database(
-            participations=[participation],
-            tests=[{
-                "_id": test_id,
-                "test_type": "dedication",
-                "dedication_date": "2026-01-05",
-                "class_level": "10",
-                "is_published": True,
-                "question_ids": [str(ObjectId()) for _ in range(4)],
-            }],
-        )
-        result = await evaluate_participation(
-            db,
-            participation,
-            {"_id": "student-1", "class_level": "10"},
-            now=datetime(2026, 1, 6, 6, tzinfo=timezone.utc),
-        )
-        self.assertEqual(result["status"], STATUS_DISQUALIFIED)
-        self.assertEqual(result["disqualification_code"], "participation_broken")
-
-    async def test_exactly_half_attempted_keeps_student_eligible(self):
-        participation = _participation()
-        test_id = ObjectId()
-        question_ids = [ObjectId() for _ in range(4)]
-        db = _Database(
-            participations=[participation],
-            tests=[{
-                "_id": test_id,
-                "test_type": "dedication",
-                "dedication_date": "2026-01-05",
-                "class_level": "10",
-                "is_published": True,
-                "question_ids": [str(value) for value in question_ids],
-            }],
-            attempts=[{
-                "_id": ObjectId(),
-                "user_id": "student-1",
-                "test_id": test_id,
-                "answers": [
-                    {"question_id": str(question_ids[0]), "answered": True},
-                    {"question_id": str(question_ids[1]), "answered": True},
-                ],
-            }],
-        )
-        result = await evaluate_participation(
-            db,
-            participation,
-            {"_id": "student-1", "class_level": "10"},
-            now=datetime(2026, 1, 6, 6, tzinfo=timezone.utc),
-        )
-        self.assertEqual(result["status"], STATUS_ACTIVE)
-        self.assertEqual(result["dedication_percentage"], 50.0)
         self.assertEqual(result["consecutive_participation_days"], 1)
 
-    async def test_attempting_below_half_disqualifies_student(self):
-        participation = _participation()
-        test_id = ObjectId()
-        question_ids = [ObjectId() for _ in range(4)]
+    async def test_normal_test_submission_keeps_streak(self):
+        poll = _poll()
+        participant = _participant(poll)
         db = _Database(
-            participations=[participation],
-            tests=[{
-                "_id": test_id,
-                "test_type": "dedication",
-                "dedication_date": "2026-01-05",
-                "class_level": "10",
-                "is_published": True,
-                "question_ids": [str(value) for value in question_ids],
-            }],
-            attempts=[{
-                "_id": ObjectId(),
-                "user_id": "student-1",
-                "test_id": test_id,
-                "answers": [
-                    {"question_id": str(question_ids[0]), "answered": True},
-                ],
-            }],
+            polls=[poll], participations=[participant],
+            tests=[{"user_id": "student-1", "submitted_at": "2026-01-05T12:00:00+00:00"}],
         )
         result = await evaluate_participation(
-            db,
-            participation,
-            {"_id": "student-1", "class_level": "10"},
+            db, participant, {"_id": "student-1", "class_level": "10"},
+            now=datetime(2026, 1, 6, 6, tzinfo=timezone.utc),
+        )
+        self.assertEqual(result["status"], STATUS_ACTIVE)
+
+    async def test_missed_day_eliminates_until_next_contest(self):
+        poll = _poll()
+        participant = _participant(poll)
+        db = _Database(polls=[poll], participations=[participant])
+        result = await evaluate_participation(
+            db, participant, {"_id": "student-1", "class_level": "10"},
             now=datetime(2026, 1, 6, 6, tzinfo=timezone.utc),
         )
         self.assertEqual(result["status"], STATUS_DISQUALIFIED)
-        self.assertEqual(
-            result["disqualification_code"], "minimum_participation_not_met"
+        self.assertEqual(result["failed_date"], "2026-01-05")
+
+    async def test_last_active_participant_wins(self):
+        poll = _poll()
+        winner = _participant(poll, "winner")
+        eliminated = {**_participant(poll, "out"), "status": STATUS_DISQUALIFIED}
+        db = _Database(polls=[poll], participations=[winner, eliminated])
+        completed = await finalize_contest_if_ready(
+            db, poll, now=datetime(2026, 1, 6, 6, tzinfo=timezone.utc)
         )
-        self.assertEqual(result["dedication_percentage"], 25.0)
+        saved = await db.dedication_participations.find_one({"_id": winner["_id"]})
+        self.assertEqual(saved["status"], STATUS_COMPLETED)
+        self.assertEqual(completed["winner_user_id"], "winner")
+        self.assertEqual(completed["lifecycle_state"], "completed")

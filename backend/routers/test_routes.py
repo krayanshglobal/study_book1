@@ -7,11 +7,9 @@ from models import TestCreate, TestUpdate, SubmitTestInput, now_iso
 from auth import get_current_user, has_active_premium, require_premium, require_role
 from dedication_service import (
     DEDICATION_TYPES,
-    evaluate_participation,
     evaluate_user_participations,
     is_dedication_test,
     ist_now,
-    require_active_participation_for_test,
 )
 import logging
 
@@ -25,8 +23,8 @@ def _ser(x):
         return x
     x = dict(x)
     x["_id"] = str(x["_id"])
-    if x.get("test_type") == "mock":
-        x["test_type"] = "dedication"
+    if x.get("test_type") in DEDICATION_TYPES:
+        x["test_type"] = "practice"
     return x
 
 
@@ -63,8 +61,7 @@ def _parse_scheduled(test: dict) -> tuple:
             start_dt = datetime.fromisoformat(f"{dedication_date}T00:00:00+05:30")
             end_dt = datetime.fromisoformat(f"{dedication_date}T23:59:59+05:30")
             return start_dt, end_dt
-        # Backward compatibility for old anytime mock tests that pre-date the
-        # monthly challenge and therefore have no dedication date.
+        # Backward compatibility for old anytime practice records that have no date.
         return (
             datetime.min.replace(tzinfo=timezone.utc),
             datetime.max.replace(tzinfo=timezone.utc),
@@ -82,25 +79,25 @@ def _normalise_and_validate_schedule(doc: dict, *, allow_past: bool = False) -> 
     if int(doc.get("duration_minutes") or 0) <= 0:
         raise HTTPException(status_code=422, detail="Duration must be greater than zero")
 
-    if doc.get("test_type", "dedication") in DEDICATION_TYPES:
-        doc["test_type"] = "dedication"
+    if doc.get("test_type") in DEDICATION_TYPES:
+        # Migrate old league-only tests into ordinary, full-day practice tests.
         dedication_date = doc.get("dedication_date")
         if dedication_date:
             try:
                 parsed_date = datetime.strptime(dedication_date, "%Y-%m-%d").date()
             except ValueError as exc:
-                raise HTTPException(status_code=422, detail="Invalid Consistency League test date") from exc
+                raise HTTPException(status_code=422, detail="Invalid practice test date") from exc
             if not allow_past and parsed_date < ist_now().date():
                 raise HTTPException(
                     status_code=422,
-                    detail="Consistency League test date cannot be in the past",
+                    detail="Practice test date cannot be in the past",
                 )
-        doc["scheduled_date"] = None
-        doc["start_date"] = None
-        doc["start_time"] = None
-        doc["end_date"] = None
-        doc["end_time"] = None
-        return doc
+            doc["scheduled_date"] = dedication_date
+            doc["start_date"] = dedication_date
+            doc["start_time"] = doc.get("start_time") or "00:00"
+            doc["end_date"] = dedication_date
+            doc["end_time"] = doc.get("end_time") or "23:59"
+        doc["test_type"] = "practice"
 
     start_date = doc.get("start_date") or doc.get("scheduled_date")
     if not start_date:
@@ -131,10 +128,10 @@ def _normalise_and_validate_schedule(doc: dict, *, allow_past: bool = False) -> 
 
 
 def _enforce_test_access(user: dict, test: dict) -> None:
-    """Consistency League tests are participation-gated; other tests retain Premium access."""
-    if user.get("role") in ("admin", "superadmin") or is_dedication_test(test):
+    """Apply the same premium rule to every ordinary test type."""
+    if user.get("role") in ("admin", "superadmin"):
         return
-    if not has_active_premium(user):
+    if test.get("premium_only") and not has_active_premium(user):
         raise HTTPException(status_code=402, detail="An active premium subscription is required")
 
 
@@ -177,9 +174,9 @@ async def list_tests(
             q["class_level"] = class_level
     free_student = user.get("role") == "student" and not has_active_premium(user)
     if free_student:
-        q["test_type"] = {"$in": list(DEDICATION_TYPES)}
-    if test_type in ("mock", "dedication"):
-        q["test_type"] = {"$in": list(DEDICATION_TYPES)}
+        q["premium_only"] = {"$ne": True}
+    if test_type in ("practice", "mock", "dedication"):
+        q["test_type"] = {"$in": ["practice", *DEDICATION_TYPES]}
     elif test_type == "final" and not free_student:
         q["test_type"] = "final"
     if premium == "premium":
@@ -214,8 +211,7 @@ async def list_tests(
                 })
                 if not prereq_attempt or (prereq_attempt.get("percent", 0) < t["unlock_score_required"]):
                     t["locked"] = True
-            if (t.get("premium_only") and not is_dedication_test(t)
-                    and not user.get("subscription_active")):
+            if t.get("premium_only") and not has_active_premium(user):
                 t["locked"] = True
                 t["premium_locked"] = True
     return {"items": items, "total": total}
@@ -362,8 +358,7 @@ async def get_test(tid: str, user=Depends(get_current_user)):
     if user["role"] == "student" and t.get("class_level") != user.get("class_level"):
         raise HTTPException(status_code=403, detail="Access denied to this test's class level")
     _enforce_test_access(user, t)
-    if (user["role"] == "student" and t.get("premium_only")
-            and not is_dedication_test(t) and not user.get("subscription_active")):
+    if user["role"] == "student" and t.get("premium_only") and not has_active_premium(user):
         raise HTTPException(status_code=402, detail="Premium subscription required")
     return _ser(t)
 
@@ -382,17 +377,8 @@ async def start_test(tid: str, user=Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Access denied to this test's class level")
     _enforce_test_access(user, t)
 
-    if user.get("role") == "student":
-        try:
-            dedication_participation = await require_active_participation_for_test(db, user, t)
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-    else:
-        dedication_participation = None
-
     # Premium + lock checks
-    if (t.get("premium_only") and not is_dedication_test(t)
-            and not user.get("subscription_active")):
+    if t.get("premium_only") and not has_active_premium(user):
         raise HTTPException(status_code=402, detail="Premium subscription required")
     if t.get("unlock_score_required") is not None and t.get("prerequisite_test_id"):
         prereq = await db.test_attempts.find_one({
@@ -434,9 +420,6 @@ async def start_test(tid: str, user=Depends(get_current_user)):
         result = await db.test_attempts.insert_one(attempt_doc)
         attempt = await db.test_attempts.find_one({"_id": result.inserted_id})
 
-    if dedication_participation:
-        await evaluate_participation(db, dedication_participation, user)
-
     # Load questions (strip correct answers for students)
     qids = [ObjectId(q) for q in t.get("question_ids", [])]
     questions = []
@@ -466,13 +449,7 @@ async def submit_test(tid: str, body: SubmitTestInput, user=Depends(get_current_
     if user["role"] == "student" and t.get("class_level") != user.get("class_level"):
         raise HTTPException(status_code=403, detail="Access denied to this test's class level")
     _enforce_test_access(user, t)
-    if user.get("role") == "student":
-        try:
-            await require_active_participation_for_test(db, user, t)
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-    if (user["role"] == "student" and t.get("premium_only")
-            and not is_dedication_test(t) and not user.get("subscription_active")):
+    if user["role"] == "student" and t.get("premium_only") and not has_active_premium(user):
         raise HTTPException(status_code=402, detail="Premium subscription required")
     attempt = await db.test_attempts.find_one({
         "user_id": {"$in": _user_id_variants(user["_id"])},
@@ -553,24 +530,8 @@ async def submit_test(tid: str, body: SubmitTestInput, user=Depends(get_current_
         }},
     )
 
-    if user.get("role") == "student" and is_dedication_test(t):
+    if user.get("role") == "student":
         await evaluate_user_participations(db, user)
-
-
-
-    if user.get("role") == "student" and is_dedication_test(t):
-        attempted_count = correct_count + incorrect_count
-        available_count = len(questions)
-        participation_percentage = round(
-            (attempted_count / available_count) * 100, 2
-        ) if available_count else 0.0
-        return {
-            "attempted_questions": attempted_count,
-            "total_questions": available_count,
-            "participation_percentage": participation_percentage,
-            "minimum_participation_met": participation_percentage >= 50.0,
-            "attempt_id": str(attempt["_id"]),
-        }
 
     return {
         "score": round(score, 2),
@@ -599,37 +560,12 @@ async def my_result(tid: str, user=Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Access denied to this test's class level")
     if t:
         _enforce_test_access(user, t)
-    if (t and user["role"] == "student" and t.get("premium_only")
-            and not is_dedication_test(t) and not user.get("subscription_active")):
+    if t and user["role"] == "student" and t.get("premium_only") and not has_active_premium(user):
         raise HTTPException(status_code=402, detail="Premium subscription required")
     qids = [ObjectId(q) for q in t.get("question_ids", [])] if t else []
     questions = []
     async for q in db.questions.find({"_id": {"$in": qids}}):
         questions.append(_ser(q))
-
-    if t and user.get("role") == "student" and is_dedication_test(t):
-        answers = attempt.get("answers") or []
-        attempted_count = sum(1 for answer in answers if answer.get("answered"))
-        available_count = len(qids)
-        participation_percentage = round(
-            (attempted_count / available_count) * 100, 2
-        ) if available_count else 0.0
-        return {
-            "attempt": {
-                "_id": str(attempt["_id"]),
-                "test_id": str(attempt.get("test_id") or tid),
-                "started_at": attempt.get("started_at"),
-                "submitted_at": attempt.get("submitted_at"),
-                "attempted_questions": attempted_count,
-                "total_questions": available_count,
-                "participation_percentage": participation_percentage,
-                "minimum_participation_met": participation_percentage >= 50.0,
-            },
-            "test": _ser(t),
-            # Correct answers, correctness and explanations are intentionally
-            # hidden for Consistency League participation tests.
-            "questions": [],
-        }
 
     return {
         "attempt": _ser(attempt),
@@ -641,8 +577,6 @@ async def my_result(tid: str, user=Depends(get_current_user)):
 @router.post("")
 async def create_test(body: TestCreate, admin=Depends(require_role("admin", "superadmin"))):
     from server import db
-    if body.test_type == "dedication" and not body.dedication_date:
-        raise HTTPException(status_code=422, detail="Consistency League test date is required")
     doc = _normalise_and_validate_schedule(body.model_dump())
     raw_question_ids = doc.get("question_ids") or []
     q_oids = [ObjectId(qid) for qid in raw_question_ids if ObjectId.is_valid(qid)]

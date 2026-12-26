@@ -548,7 +548,7 @@ export default function StudentDashboard() {
                   No active tests
                 </div>
                 <div className="text-xs text-[#64748B] mt-0.5 font-medium">
-                  All caught up! No Consistency League tests scheduled today.
+                  All caught up! No normal tests scheduled today.
                 </div>
               </div>
             </div>
@@ -658,7 +658,7 @@ export default function StudentDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <div className="text-xs tracking-[0.22em] uppercase text-[#7C3AED] font-semibold">Upcoming</div>
-              <h2 className="mt-1 font-serif text-2xl text-[#0F1B4C]">Your next Consistency League tests</h2>
+              <h2 className="mt-1 font-serif text-2xl text-[#0F1B4C]">Your next tests</h2>
             </div>
             <Link to="/tests" className="text-sm text-[#2563EB] hover:underline inline-flex items-center gap-1">
               All tests <ArrowUpRight size={14} />

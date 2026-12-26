@@ -48,22 +48,39 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
     try {
       final params = <String, dynamic>{};
       if (_classLevel != null) params['class_level'] = _classLevel;
-      final r = await dioClient.get(ApiEndpoints.tests,
-          queryParameters: params.isNotEmpty ? params : null);
-      final catalogue = r.data['items'] as List? ?? const [];
-      List<dynamic> resultHistory = const [];
       final user = ref.read(authProvider).user;
-      if (user != null && !user.isAdmin) {
+
+      Future<dynamic> loadResultHistory() async {
+        if (user == null || user.isAdmin) return null;
         try {
           final resultResponse = await dioClient.get(
             ApiEndpoints.myTestResults,
             queryParameters: const {'limit': 100},
           );
-          resultHistory = resultResponse.data['items'] as List? ?? const [];
+          return resultResponse.data;
         } catch (_) {
           // The catalogue still works when connected to an older backend.
+          return null;
         }
       }
+
+      final responses = await Future.wait<dynamic>([
+        dioClient
+            .get(
+              ApiEndpoints.tests,
+              queryParameters: params.isNotEmpty ? params : null,
+            )
+            .then((response) => response.data),
+        loadResultHistory(),
+      ]);
+      final catalogueData = responses[0];
+      final historyData = responses[1];
+      final catalogue = catalogueData is Map
+          ? catalogueData['items'] as List? ?? const []
+          : const [];
+      final resultHistory = historyData is Map
+          ? historyData['items'] as List? ?? const []
+          : const [];
       final list = mergeTestCatalogueWithResults(catalogue, resultHistory)
           .map(TestModel.fromJson)
           .toList();
@@ -84,21 +101,21 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
   @override
   Widget build(BuildContext context) {
     final completedTestIds = ref.watch(completedTestIdsProvider);
-    // Consistency League attendance is entered only through its own screen.
-    // This catalogue remains the home for scheduled final tests and results.
-    final finalTests =
-        _items.where((test) => test.testType == 'final').toList();
-    final completed = finalTests
+    // The league reads normal activity; it does not own a separate test list.
+    final normalTests = _items.toList();
+    final completed = normalTests
         .where((test) => hasSubmittedTestResult(test, completedTestIds))
         .toList()
       ..sort(
           (a, b) => (b.mySubmittedAt ?? '').compareTo(a.mySubmittedAt ?? ''));
-    final available = finalTests
+    final available = normalTests
         .where((test) => !hasSubmittedTestResult(test, completedTestIds))
         .toList();
 
     return MainScaffold(
-      title: 'Consistency League & Final Tests',
+      title: 'Tests & Consistency League',
+      showBack: true,
+      parentRoute: '/dashboard',
       body: _loading
           ? const LoadingIndicator()
           : RefreshIndicator(
@@ -116,14 +133,14 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
                             letterSpacing: 2,
                             color: AppColors.blue)),
                     const SizedBox(height: 4),
-                    Text('Consistency League & final tests',
+                    Text('Normal tests & Consistency League',
                         style: GoogleFonts.fraunces(
                             fontSize: 28,
                             fontWeight: FontWeight.w600,
                             color: AppColors.navy)),
                     const SizedBox(height: 4),
                     Text(
-                      'Build a daily participation streak in the Consistency League, and attend final tests during their scheduled window.',
+                      'Take your normal tests as usual. The Consistency League reads your existing daily activity streak.',
                       style: GoogleFonts.inter(
                           fontSize: 13, color: AppColors.slate500),
                     ),
@@ -216,7 +233,7 @@ class _ConsistencyLeagueEntryCard extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                           color: const Color(0xFFFDE68A))),
                   const SizedBox(height: 3),
-                  Text('View your monthly challenge',
+                  Text('View your current contest',
                       style: GoogleFonts.fraunces(
                           fontSize: 17,
                           fontWeight: FontWeight.w600,
@@ -280,9 +297,7 @@ class _TestCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  test.testType == 'dedication'
-                      ? 'CONSISTENCY LEAGUE'
-                      : 'FINAL TEST',
+                  test.testType == 'final' ? 'FINAL TEST' : 'PRACTICE TEST',
                   style: GoogleFonts.inter(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
@@ -366,19 +381,10 @@ class _TestCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                      test.testType == 'dedication'
-                          ? Icons.all_inclusive
-                          : Icons.calendar_today_outlined,
-                      size: 14,
-                      color: AppColors.blue),
+                  const Icon(Icons.calendar_today_outlined,
+                      size: 14, color: AppColors.blue),
                   const SizedBox(width: 6),
-                  Text(
-                      test.testType == 'dedication'
-                          ? (test.dedicationDate.isEmpty
-                              ? 'Legacy test'
-                              : test.dedicationDate)
-                          : test.scheduledDate,
+                  Text(test.scheduledDate,
                       style: GoogleFonts.inter(
                           fontSize: 12, color: AppColors.slate600)),
                 ],
@@ -390,9 +396,7 @@ class _TestCard extends StatelessWidget {
                       size: 14, color: AppColors.blue),
                   const SizedBox(width: 6),
                   Text(
-                      test.testType == 'dedication'
-                          ? '${test.durationMinutes} min'
-                          : '${test.startTime}–${test.endDate.isNotEmpty ? test.endDate : test.scheduledDate} ${test.endTime} IST',
+                      '${test.startTime}–${test.endDate.isNotEmpty ? test.endDate : test.scheduledDate} ${test.endTime} IST',
                       style: GoogleFonts.inter(
                           fontSize: 12, color: AppColors.slate600)),
                 ],

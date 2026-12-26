@@ -64,17 +64,12 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
     }
   }
 
-  void _takeTodayTest(Map<String, dynamic> banner) {
-    final ids = banner['today_test_ids'];
-    if (ids is List && ids.isNotEmpty) {
-      context.push('/tests/${ids.first}/live').then((_) => _load());
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return MainScaffold(
       title: 'Consistency League',
+      showBack: true,
+      parentRoute: '/tests',
       body: _loading
           ? const LoadingIndicator()
           : RefreshIndicator(
@@ -112,18 +107,19 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
     final banner = Map<String, dynamic>.from(
       (_data?['banner'] as Map?) ?? const {},
     );
-    final percentage =
-        (banner['dedication_percentage'] as num? ?? 0).toDouble();
-    final active = banner['state'] == 'active';
-    final monthLabel = banner['challenge_month_label']?.toString().trim();
-    final challengeLabel = monthLabel == null || monthLabel.isEmpty
-        ? 'MONTHLY PARTICIPATION CHALLENGE'
-        : '${monthLabel.toUpperCase()} CHALLENGE';
+    final state = banner['state']?.toString() ?? 'no_contest';
+    final active = state == 'active' || state == 'winner';
+    final upcoming = banner['upcoming'] is Map
+        ? Map<String, dynamic>.from(banner['upcoming'] as Map)
+        : null;
+    const challengeLabel = 'LAST PARTICIPANT STANDING';
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF101D52), Color(0xFF4338CA), Color(0xFF7C3AED)],
+        gradient: LinearGradient(
+          colors: active
+              ? const [Color(0xFF065F46), Color(0xFF059669), Color(0xFF10B981)]
+              : const [Color(0xFF991B1B), Color(0xFFDC2626), Color(0xFFEF4444)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -176,7 +172,8 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          _statusPill(banner['status_label']?.toString() ?? 'Not Joined'),
+          _statusPill(
+              banner['status_label']?.toString() ?? 'Not Joined', active),
           const SizedBox(height: 12),
           Text(
             banner['message']?.toString() ?? '',
@@ -185,23 +182,32 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
           ),
           if (active) ...[
             const SizedBox(height: 16),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                minHeight: 8,
-                value: (percentage / 100).clamp(0.0, 1.0),
-                color: const Color(0xFFFBBF24),
-                backgroundColor: Colors.white.withAlpha(34),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                _metric('PARTICIPATION', '${percentage.toStringAsFixed(1)}%'),
-                _metric(
-                    'PERSONAL STREAK', '${banner['streak_days'] ?? 0} days'),
-                _metric('REMAINING', '${banner['remaining_days'] ?? 0} days'),
-              ],
+            _metric('CURRENT STREAK', _streakLabel(banner['streak_days'])),
+          ],
+          if (upcoming != null) ...[
+            const SizedBox(height: 16),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                  color: Colors.white.withAlpha(30),
+                  borderRadius: BorderRadius.circular(12)),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('COMING SOON',
+                        style: GoogleFonts.inter(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.4,
+                            color: const Color(0xFFFDE68A))),
+                    const SizedBox(height: 3),
+                    Text(
+                        upcoming['message']?.toString() ??
+                            'Next contest coming soon',
+                        style: GoogleFonts.inter(
+                            fontSize: 12, color: Colors.white)),
+                  ]),
             ),
           ],
         ],
@@ -214,7 +220,6 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
       (_data?['banner'] as Map?) ?? const {},
     );
     final state = banner['state']?.toString() ?? 'registration_closed';
-    final todayStatus = banner['today_status']?.toString() ?? 'not_joined';
     String title;
     String description;
     Widget? action;
@@ -228,34 +233,25 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
         _joining ? null : _join,
       );
     } else if (state == 'active') {
-      title = todayStatus == 'completed'
-          ? "Today's Test Completed"
-          : todayStatus == 'no_test'
-              ? 'No Test Today'
-              : "Today's Test Pending";
-      description = todayStatus == 'completed'
-          ? 'Your attendance and attempts are recorded for today.'
-          : todayStatus == 'no_test'
-              ? 'No test is available today, so your streak remains safe.'
-              : 'Attempt at least 50% of today\'s available questions.';
-      action = todayStatus == 'completed' || todayStatus == 'no_test'
-          ? _primaryButton(
-              todayStatus == 'completed' ? 'Completed' : 'No Test Today', null)
-          : _primaryButton(
-              "Take Today's Test",
-              banner['today_action_enabled'] == true
-                  ? () => _takeTodayTest(banner)
-                  : null,
-            );
-    } else if (state == 'disqualified') {
+      title = 'Your streak is active';
+      description =
+          'Continue your normal daily tests or practice. No separate league test is required.';
+      action =
+          _primaryButton('Open Normal Tests', () => context.push('/tests'));
+    } else if (state == 'eliminated' || state == 'not_joined') {
       title = 'Streak Broken';
       description = banner['message']?.toString() ??
-          'You can participate again during next month\'s registration window.';
-      action = _primaryButton('Join Next Month', null);
-    } else if (state == 'completed') {
-      title = 'Consistency League Completed';
-      description = 'You successfully completed this participation cycle.';
-      action = _primaryButton('Completed', null);
+          'You must wait for the next contest.';
+      action = _primaryButton('Wait for Next Contest', null);
+    } else if (state == 'winner') {
+      title = 'You Won the Contest';
+      description = 'You were the final participant with an active streak.';
+      action = _primaryButton('Winner', null);
+    } else if (state == 'coming_soon') {
+      title = 'Next contest coming soon';
+      description = banner['message']?.toString() ??
+          'Registration will be announced here.';
+      action = _primaryButton('Coming Soon', null);
     } else {
       title = 'Registration Closed';
       description = banner['message']?.toString() ??
@@ -285,7 +281,7 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                         color: AppColors.navy)),
               ),
               if (state == 'active')
-                _smallPill('Already Participating', AppColors.success),
+                _smallPill('In Current Contest', AppColors.success),
             ],
           ),
           const SizedBox(height: 8),
@@ -316,12 +312,12 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                     color: AppColors.navy)),
             const SizedBox(height: 10),
             _rule(
-                'Your cycle runs from your joining date to the corresponding date next month.'),
+                'The contest uses your existing normal daily activity. There is no separate league test.'),
+            _rule('Keep activity on consecutive days to grow your streak.'),
             _rule(
-                'Attempt at least 50% of every day\'s available questions; accuracy does not affect eligibility.'),
+                'If your streak breaks, you are out and must wait for the next contest.'),
             _rule(
-                'A missed required day or less than 50% participation breaks the streak.'),
-            _rule('Days without a test never break your streak.'),
+                'The contest continues until one active participant remains and wins.'),
           ],
         ),
       );
@@ -333,7 +329,7 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
         ? 'Participating'
         : status == 'disqualified'
             ? 'Streak Broken'
-            : 'Completed';
+            : 'Winner';
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(15),
@@ -350,13 +346,13 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(item['month_key']?.toString() ?? 'Monthly challenge',
+                Text(item['contest_title']?.toString() ?? 'Consistency League',
                     style: GoogleFonts.inter(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: AppColors.navy)),
                 Text(
-                  '${item['join_date'] ?? ''} • ${(item['dedication_percentage'] as num? ?? 0).toStringAsFixed(1)}%',
+                  '${item['join_date'] ?? ''} • ${item['completed_participation_days'] ?? 0} active days',
                   style: GoogleFonts.inter(
                       fontSize: 12, color: AppColors.slate500),
                 ),
@@ -364,7 +360,7 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
             ),
           ),
           _smallPill(label,
-              status == 'disqualified' ? AppColors.warning : AppColors.success),
+              status == 'disqualified' ? AppColors.error : AppColors.success),
         ],
       ),
     );
@@ -386,29 +382,32 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                 GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w700)),
       );
 
-  Widget _metric(String label, String value) => Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label,
-                style: GoogleFonts.inter(
-                    fontSize: 7.5,
-                    letterSpacing: .65,
-                    color: Colors.white.withAlpha(150))),
-            const SizedBox(height: 2),
-            Text(value,
-                style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white)),
-          ],
-        ),
+  String _streakLabel(dynamic value) {
+    final days = (value as num?)?.toInt() ?? 0;
+    return '$days-day streak';
+  }
+
+  Widget _metric(String label, String value) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label,
+              style: GoogleFonts.inter(
+                  fontSize: 7.5,
+                  letterSpacing: .65,
+                  color: Colors.white.withAlpha(150))),
+          const SizedBox(height: 2),
+          Text(value,
+              style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white)),
+        ],
       );
 
-  Widget _statusPill(String text) => Container(
+  Widget _statusPill(String text, bool active) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: Colors.white.withAlpha(28),
+          color: active ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
           borderRadius: BorderRadius.circular(99),
           border: Border.all(color: Colors.white.withAlpha(45)),
         ),
@@ -416,7 +415,9 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
             style: GoogleFonts.inter(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: Colors.white)),
+                color: active
+                    ? const Color(0xFF166534)
+                    : const Color(0xFF991B1B))),
       );
 
   Widget _smallPill(String text, Color color) => Container(

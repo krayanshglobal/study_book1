@@ -158,11 +158,9 @@ class QuestionBulkAction(BaseModel):
 class TestCreate(BaseModel):
     title: str
     description: Optional[str] = ""
-    # ``mock`` is retained only as a legacy API value. New clients use the
-    # clearer ``dedication`` name.
-    # The legacy default remains ``mock`` for older deployed clients; every
-    # current UI sends ``dedication`` explicitly.
-    test_type: Literal["mock", "dedication", "final"] = "mock"
+    # ``mock``/``dedication`` are retained for old records. New ordinary tests
+    # use ``practice`` and are independent of the Consistency League.
+    test_type: Literal["mock", "dedication", "practice", "final"] = "practice"
     class_level: Literal["8", "9", "10"]
     subject: str = "maths"
     scheduled_date: Optional[str] = None  # legacy alias for start_date
@@ -189,7 +187,7 @@ class TestUpdate(BaseModel):
     end_time: Optional[str] = None
     end_date: Optional[str] = None
     dedication_date: Optional[str] = None
-    test_type: Optional[Literal["mock", "dedication", "final"]] = None
+    test_type: Optional[Literal["mock", "dedication", "practice", "final"]] = None
     class_level: Optional[Literal["8", "9", "10"]] = None
     subject: Optional[str] = None
     duration_minutes: Optional[int] = None
@@ -211,11 +209,11 @@ class SubmitTestInput(BaseModel):
     answers: List[AnswerInput]
 
 
-# ---------- Consistency League monthly participation ----------
+# ---------- Consistency League contest participation ----------
 class DedicationPollCreate(BaseModel):
-    month_key: Optional[str] = None  # YYYY-MM; defaults to the server's IST month
-    title: str = "Monthly Consistency League"
-    description: str = "Maintain your daily participation for one month."
+    month_key: Optional[str] = None  # legacy input; ignored for new contests
+    title: str = "Consistency League"
+    description: str = "Keep your normal daily activity streak alive. Last participant standing wins."
     class_levels: List[Literal["8", "9", "10"]] = Field(
         default_factory=lambda: ["8", "9", "10"]
     )
@@ -223,6 +221,8 @@ class DedicationPollCreate(BaseModel):
     registration_start_time: str = "00:00"  # HH:MM, Asia/Kolkata
     registration_end_date: Optional[str] = None  # YYYY-MM-DD, Asia/Kolkata
     registration_end_time: str = "23:59"  # HH:MM, Asia/Kolkata
+    contest_start_date: Optional[str] = None  # YYYY-MM-DD, Asia/Kolkata
+    contest_start_time: str = "00:00"  # HH:MM, Asia/Kolkata
     is_active: bool = True
 
 
@@ -234,6 +234,8 @@ class DedicationPollUpdate(BaseModel):
     registration_start_time: Optional[str] = None
     registration_end_date: Optional[str] = None
     registration_end_time: Optional[str] = None
+    contest_start_date: Optional[str] = None
+    contest_start_time: Optional[str] = None
     is_active: Optional[bool] = None
 
 

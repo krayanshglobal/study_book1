@@ -55,11 +55,6 @@ export default function TestResult() {
             <div className="mt-2 font-mono text-2xl text-[#0F1B4C]">{a.unanswered}</div>
           </div>
         </div>
-        {passed && ["mock", "dedication"].includes(data.test?.test_type) && (
-          <div className="mt-6 p-4 rounded-lg bg-green-50 border border-green-200 text-green-700 text-sm">
-            You scored above 50%. Any final tests set by your admin with this prerequisite are now unlocked.
-          </div>
-        )}
       </Card>
 
       {/* Analytics Redirect CTA */}

@@ -1,12 +1,8 @@
-"""Monthly Consistency League participation and administration endpoints.
-
-The legacy ``/api/dedication`` paths remain available for already-installed
-mobile builds. New clients use the clearer ``/api/consistency-league`` alias.
-"""
+"""Consistency League contest and administration endpoints."""
 from __future__ import annotations
 
-import math
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from uuid import uuid4
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -17,15 +13,11 @@ from dedication_service import (
     STATUS_ACTIVE,
     STATUS_COMPLETED,
     STATUS_DISQUALIFIED,
-    add_one_calendar_month,
-    current_day_record,
+    contest_phase,
+    contest_start,
     evaluate_all_active_participations,
-    evaluate_participation,
-    evaluate_user_participations,
     is_registration_open,
     ist_now,
-    month_key_for,
-    parse_month_key,
     public_document,
     registration_window,
     utc_now,
@@ -37,8 +29,7 @@ from models import (
     DedicationPollUpdate,
 )
 
-
-router = APIRouter(tags=["dedication"])
+router = APIRouter(tags=["consistency-league"])
 
 
 def _student_only(user: dict) -> None:
@@ -46,344 +37,241 @@ def _student_only(user: dict) -> None:
         raise HTTPException(status_code=403, detail="This feature is available to students only")
 
 
-def _challenge_month_label(poll: dict | None) -> str:
-    """Return the challenge month using the backend's Asia/Kolkata month."""
-    month_key = str((poll or {}).get("month_key") or "")
+def _validate_window(values: dict, existing: dict | None = None) -> None:
+    merged = {**(existing or {}), **values}
     try:
-        return datetime.strptime(month_key, "%Y-%m").strftime("%B %Y")
-    except ValueError:
-        return month_key or ist_now().strftime("%B %Y")
+        registration_start, registration_end = registration_window(merged)
+        starts_at = contest_start(merged)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if registration_end <= registration_start:
+        raise HTTPException(status_code=422, detail="Registration must end after it starts")
+    if registration_end >= starts_at:
+        raise HTTPException(status_code=422, detail="Registration must close before the contest starts")
 
 
 def _registration_message(poll: dict) -> str:
-    try:
-        start_at, end_at = registration_window(poll)
-    except ValueError:
-        return "Registration dates are being updated by the admin."
+    start_at, end_at = registration_window(poll)
     return (
-        "Registration window: "
-        f"{start_at.strftime('%d %b %Y, %I:%M %p')} to "
+        f"Registration: {start_at.strftime('%d %b %Y, %I:%M %p')} to "
         f"{end_at.strftime('%d %b %Y, %I:%M %p')} IST."
     )
 
 
-def _validate_registration_window(values: dict, existing: dict | None = None) -> dict:
-    merged = {**(existing or {}), **values}
-    try:
-        start_at, end_at = registration_window(merged)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if end_at <= start_at:
-        raise HTTPException(
-            status_code=422,
-            detail="Registration end date and time must be after the start date and time",
-        )
-    return values
-
-
-def _banner_payload(poll: dict | None, participation: dict | None, today_record: dict | None) -> dict:
+def _contest_label(poll: dict | None) -> str:
     if not poll:
-        challenge_month_label = _challenge_month_label(None)
-        return {
-            "state": "registration_closed",
-            "status_label": "No Active Challenge",
-            "title": "Consistency League",
-            "challenge_month_label": challenge_month_label,
-            "challenge_display_name": f"{challenge_month_label} Challenge",
-            "message": "No active Consistency League challenge is available for this month.",
-            "button_label": "View Challenge",
-            "button_enabled": True,
-            "today_action_label": "No Challenge Available",
-            "today_action_enabled": False,
-            "dedication_percentage": 0,
-            "streak_days": 0,
-            "remaining_days": 0,
-            "today_status": "not_joined",
-        }
-    challenge_month_label = _challenge_month_label(poll)
-    registration_open = (
-        bool(poll and poll.get("is_active"))
-        and is_registration_open(poll=poll)
-    )
-    if participation:
+        return "Consistency League"
+    return str(poll.get("title") or "Consistency League")
+
+
+async def _all_polls(db) -> list[dict]:
+    return [item async for item in db.dedication_polls.find({})]
+
+
+async def _current_and_next(db, now=None) -> tuple[dict | None, dict | None]:
+    polls = await _all_polls(db)
+    running = [item for item in polls if contest_phase(item, now) == "running"]
+    upcoming = [item for item in polls if contest_phase(item, now) == "upcoming"]
+    running.sort(key=lambda item: contest_start(item, now))
+    upcoming.sort(key=lambda item: contest_start(item, now))
+    return (running[0] if running else None, upcoming[0] if upcoming else None)
+
+
+def _upcoming_payload(poll: dict | None) -> dict | None:
+    if not poll:
+        return None
+    starts_at = contest_start(poll)
+    return {
+        "_id": str(poll["_id"]),
+        "title": _contest_label(poll),
+        "label": "COMING SOON",
+        "message": f"Next contest starts {starts_at.strftime('%d %b %Y, %I:%M %p')} IST.",
+        "starts_at": starts_at.isoformat(),
+        "registration_open": is_registration_open(poll=poll),
+        "registration_message": _registration_message(poll),
+    }
+
+
+def _banner(poll: dict | None, participation: dict | None, upcoming: dict | None) -> dict:
+    upcoming_payload = _upcoming_payload(upcoming)
+    if poll and participation:
         status = participation.get("status")
         if status == STATUS_ACTIVE:
-            expiry = datetime.fromisoformat(participation["expires_at"])
-            if expiry.tzinfo is None:
-                expiry = expiry.replace(tzinfo=timezone.utc)
-            remaining_days = max(0, math.ceil((expiry - utc_now()).total_seconds() / 86400))
-            today_status = (today_record or {}).get("status", "no_test")
-            if today_status == "completed":
-                message = "Today's Test Completed"
-                button_label = "Today's Test Completed"
-                button_enabled = False
-            elif today_status == "no_test":
-                message = "No Consistency League test is scheduled today. Your streak is safe."
-                button_label = "No Test Today"
-                button_enabled = False
-            else:
-                message = "Today's Test Pending"
-                button_label = "Take Today's Test"
-                button_enabled = bool((today_record or {}).get("test_ids"))
+            streak = int(participation.get("consecutive_participation_days") or 0)
             return {
                 "state": "active",
-                "status_label": "Participating",
-                "title": poll.get("title") or "Consistency League",
-                "challenge_month_label": challenge_month_label,
-                "challenge_display_name": f"{challenge_month_label} Challenge",
-                "message": message,
-                "button_label": "View Challenge",
+                "status_label": "In Current Contest",
+                "status_color": "green",
+                "title": _contest_label(poll),
+                "message": f"Your {streak}-day streak is active. Keep doing your normal daily activity.",
+                "streak_days": streak,
+                "button_label": "View Contest",
                 "button_enabled": True,
-                "today_action_label": button_label,
-                "today_action_enabled": button_enabled,
-                "dedication_percentage": participation.get("dedication_percentage", 0),
-                "streak_days": participation.get("consecutive_participation_days", 0),
-                "remaining_days": remaining_days,
-                "today_status": today_status,
-                "today_test_ids": (
-                    (today_record or {}).get("pending_test_ids")
-                    or (today_record or {}).get("test_ids", [])
-                ),
+                "upcoming": upcoming_payload,
             }
         if status == STATUS_DISQUALIFIED:
-            reason_code = participation.get("disqualification_code")
-            message = (
-                "Disqualified – Minimum Participation Not Met"
-                if reason_code == "minimum_participation_not_met"
-                else "Disqualified – Participation Broken"
-            )
             return {
-                "state": "disqualified",
-                "status_label": "Streak Broken",
-                "title": poll.get("title") or "Consistency League",
-                "challenge_month_label": challenge_month_label,
-                "challenge_display_name": f"{challenge_month_label} Challenge",
-                "message": message,
-                "button_label": "View Challenge",
-                "button_enabled": True,
-                "today_action_label": "Join Next Month",
-                "today_action_enabled": False,
-                "dedication_percentage": participation.get("dedication_percentage", 0),
+                "state": "eliminated",
+                "status_label": "Not in Current Contest",
+                "status_color": "red",
+                "title": _contest_label(poll),
+                "message": "Your streak was broken. Keep using normal tests and wait for the next contest.",
                 "streak_days": 0,
-                "remaining_days": 0,
-                "today_status": "disqualified",
+                "button_label": "View Contest",
+                "button_enabled": True,
+                "upcoming": upcoming_payload,
             }
         if status == STATUS_COMPLETED:
             return {
-                "state": "completed",
-                "status_label": "Completed",
-                "title": poll.get("title") or "Consistency League",
-                "challenge_month_label": challenge_month_label,
-                "challenge_display_name": f"{challenge_month_label} Challenge",
-                "message": "You successfully completed your one-month participation cycle.",
-                "button_label": "View Challenge",
+                "state": "winner",
+                "status_label": "Contest Winner",
+                "status_color": "green",
+                "title": _contest_label(poll),
+                "message": "Congratulations! You were the last participant with an active streak.",
+                "streak_days": int(participation.get("consecutive_participation_days") or 0),
+                "button_label": "View Contest",
                 "button_enabled": True,
-                "today_action_label": "Challenge Completed",
-                "today_action_enabled": False,
-                "dedication_percentage": participation.get("dedication_percentage", 0),
-                "streak_days": participation.get("consecutive_participation_days", 0),
-                "remaining_days": 0,
-                "today_status": "completed",
+                "upcoming": upcoming_payload,
             }
-
-    if registration_open:
+    if poll:
         return {
-            "state": "registration_open",
-            "status_label": "Not Joined",
-            "title": poll.get("title") or "Consistency League",
-            "challenge_month_label": challenge_month_label,
-            "challenge_display_name": f"{challenge_month_label} Challenge",
-            "message": _registration_message(poll),
-            "button_label": "View Challenge",
-            "button_enabled": True,
-            "today_action_label": "Join Now",
-            "today_action_enabled": True,
-            "dedication_percentage": 0,
+            "state": "not_joined",
+            "status_label": "Not in Current Contest",
+            "status_color": "red",
+            "title": _contest_label(poll),
+            "message": "This contest has started. You must wait for the next contest to join.",
             "streak_days": 0,
-            "remaining_days": 0,
-            "today_status": "not_joined",
+            "button_label": "View Contest",
+            "button_enabled": True,
+            "upcoming": upcoming_payload,
+        }
+    if upcoming:
+        can_join = is_registration_open(poll=upcoming)
+        return {
+            "state": "registration_open" if can_join else "coming_soon",
+            "status_label": "Not in Current Contest",
+            "status_color": "red",
+            "title": _contest_label(upcoming),
+            "message": (_registration_message(upcoming) if can_join else _upcoming_payload(upcoming)["message"]),
+            "streak_days": 0,
+            "button_label": "Join Next Contest" if can_join else "Coming Soon",
+            "button_enabled": can_join,
+            "upcoming": upcoming_payload,
         }
     return {
-        "state": "registration_closed",
-        "status_label": "Registration Closed",
-        "title": poll.get("title") or "Consistency League",
-        "challenge_month_label": challenge_month_label,
-        "challenge_display_name": f"{challenge_month_label} Challenge",
-        "message": _registration_message(poll),
-        "button_label": "View Challenge",
-        "button_enabled": True,
-        "today_action_label": "Registration Closed",
-        "today_action_enabled": False,
-        "dedication_percentage": 0,
+        "state": "no_contest",
+        "status_label": "Not in a Contest",
+        "status_color": "red",
+        "title": "Consistency League",
+        "message": "No contest is scheduled yet. Normal tests remain available.",
         "streak_days": 0,
-        "remaining_days": 0,
-        "today_status": "not_joined",
+        "button_label": "No Contest Scheduled",
+        "button_enabled": False,
+        "upcoming": None,
     }
 
 
 @router.get("/api/dedication/status", include_in_schema=False)
 @router.get("/api/consistency-league/status")
-async def dedication_status(user=Depends(get_current_user)):
+async def consistency_status(user=Depends(get_current_user)):
     from server import db
-
     _student_only(user)
-    poll = await db.dedication_polls.find_one(
-        {"month_key": month_key_for(ist_now().date())}
-    )
-    participation = await evaluate_user_participations(db, user)
-    if not participation and poll:
+    await evaluate_all_active_participations(db)
+    current, upcoming = await _current_and_next(db)
+    participation = None
+    display_poll = current
+    if current:
+        participation = await db.dedication_participations.find_one({
+            "user_id": str(user["_id"]), "poll_id": str(current["_id"])
+        })
+    if not display_poll:
         participation = await db.dedication_participations.find_one(
-            {"user_id": str(user["_id"]), "poll_id": str(poll["_id"])},
-            sort=[("joined_at", -1)],
+            {"user_id": str(user["_id"]), "status": STATUS_COMPLETED}, sort=[("won_at", -1)]
         )
-    display_poll = poll
-    if participation and ObjectId.is_valid(str(participation.get("poll_id") or "")):
-        participation_poll = await db.dedication_polls.find_one(
-            {"_id": ObjectId(str(participation["poll_id"]))}
-        )
-        if participation_poll:
-            display_poll = participation_poll
-    today = await current_day_record(db, participation)
+        if participation and ObjectId.is_valid(str(participation.get("poll_id") or "")):
+            display_poll = await db.dedication_polls.find_one({"_id": ObjectId(participation["poll_id"])})
     return {
         "server_date": ist_now().date().isoformat(),
         "poll": public_document(display_poll),
-        "registration_poll": public_document(poll),
-        "registration_open": bool(poll and poll.get("is_active")) and is_registration_open(poll=poll),
-        "registration_message": (
-            _registration_message(poll)
-            if poll
-            else "No active Consistency League challenge is available for this month."
-        ),
+        "current_contest": public_document(current),
+        "next_contest": public_document(upcoming),
+        "registration_open": bool(upcoming and is_registration_open(poll=upcoming)),
+        "registration_message": _registration_message(upcoming) if upcoming else "No next contest scheduled.",
         "participation": public_document(participation),
-        "today": public_document(today),
-        "banner": _banner_payload(display_poll, participation, today),
+        "banner": _banner(display_poll, participation, upcoming),
     }
 
 
 @router.post("/api/dedication/join", status_code=201, include_in_schema=False)
 @router.post("/api/consistency-league/join", status_code=201)
-async def join_dedication_poll(user=Depends(get_current_user)):
+async def join_next_contest(user=Depends(get_current_user)):
     from server import db
-
     _student_only(user)
-    server_now = utc_now()
-    local_now = ist_now(server_now)
-    poll = await db.dedication_polls.find_one(
-        {"month_key": month_key_for(local_now.date())}
-    )
+    _, poll = await _current_and_next(db)
     if not poll:
-        raise HTTPException(
-            status_code=404,
-            detail="No Consistency League challenge is available for this month.",
-        )
-    if not poll.get("is_active") or not is_registration_open(server_now, poll):
-        raise HTTPException(
-            status_code=403,
-            detail=_registration_message(poll),
-        )
+        raise HTTPException(status_code=404, detail="No next contest is scheduled")
+    if not is_registration_open(poll=poll):
+        raise HTTPException(status_code=403, detail="Registration is not open for the next contest")
     if str(user.get("class_level") or "") not in (poll.get("class_levels") or []):
-        raise HTTPException(status_code=403, detail="This poll is not available for your class")
-
-    await evaluate_user_participations(db, user, now=server_now)
-    active = await db.dedication_participations.find_one(
-        {"user_id": str(user["_id"]), "status": STATUS_ACTIVE}
-    )
-    if active:
-        raise HTTPException(status_code=409, detail="Already Participating")
-
-    existing = await db.dedication_participations.find_one(
-        {"user_id": str(user["_id"]), "poll_id": str(poll["_id"])}
-    )
+        raise HTTPException(status_code=403, detail="This contest is not available for your class")
+    existing = await db.dedication_participations.find_one({
+        "user_id": str(user["_id"]), "poll_id": str(poll["_id"])
+    })
     if existing:
-        if existing.get("status") == STATUS_DISQUALIFIED:
-            detail = "You were disqualified from this poll. You can join again next month."
-        elif existing.get("status") == STATUS_COMPLETED:
-            detail = "You already completed this poll. You can join again next month."
-        else:
-            detail = "You have already joined this poll."
-        raise HTTPException(status_code=409, detail=detail)
-
-    joined_local = local_now
-    expires_local = add_one_calendar_month(joined_local)
-    now_iso = server_now.astimezone(timezone.utc).isoformat()
+        raise HTTPException(status_code=409, detail="You have already joined this contest")
+    now_value = utc_now().isoformat()
     document = {
-        "user_id": str(user["_id"]),
-        "poll_id": str(poll["_id"]),
-        "month_key": poll["month_key"],
-        "class_level": str(user.get("class_level") or ""),
-        "status": STATUS_ACTIVE,
-        "join_date": joined_local.date().isoformat(),
-        "joined_at": now_iso,
-        "expires_at": expires_local.astimezone(timezone.utc).isoformat(),
-        "dedication_percentage": 0.0,
-        "total_attempted_questions": 0,
-        "total_available_questions": 0,
-        "consecutive_participation_days": 0,
-        "missed_dates": [],
-        "created_at": now_iso,
-        "updated_at": now_iso,
+        "user_id": str(user["_id"]), "poll_id": str(poll["_id"]),
+        "contest_key": poll.get("contest_key") or poll.get("month_key"),
+        "class_level": str(user.get("class_level") or ""), "status": STATUS_ACTIVE,
+        "join_date": ist_now().date().isoformat(), "joined_at": now_value,
+        "consecutive_participation_days": 0, "completed_participation_days": 0,
+        "missed_dates": [], "created_at": now_value, "updated_at": now_value,
     }
     try:
         result = await db.dedication_participations.insert_one(document)
     except DuplicateKeyError as exc:
-        raise HTTPException(status_code=409, detail="You have already joined this poll") from exc
+        raise HTTPException(status_code=409, detail="You have already joined this contest") from exc
     document["_id"] = result.inserted_id
-    document = await evaluate_user_participations(db, user, now=server_now) or document
-    today = await current_day_record(db, document)
-    return {
-        "participation": public_document(document),
-        "banner": _banner_payload(poll, document, today),
-    }
+    return {"participation": public_document(document), "banner": _banner(None, None, poll)}
 
 
 @router.get("/api/dedication/history", include_in_schema=False)
 @router.get("/api/consistency-league/history")
-async def dedication_history(
-    limit: int = Query(24, ge=1, le=60),
-    user=Depends(get_current_user),
-):
+async def consistency_history(limit: int = Query(24, ge=1, le=60), user=Depends(get_current_user)):
     from server import db
-
     _student_only(user)
-    await evaluate_user_participations(db, user)
-    cursor = db.dedication_participations.find(
-        {"user_id": str(user["_id"])}
-    ).sort("joined_at", -1).limit(limit)
+    cursor = db.dedication_participations.find({"user_id": str(user["_id"])}).sort("joined_at", -1).limit(limit)
     items = []
     async for item in cursor:
-        daily_cursor = db.dedication_daily_records.find(
-            {"participation_id": str(item["_id"])}
-        ).sort("date", 1)
         serialized = public_document(item)
-        serialized["daily_history"] = [
-            public_document(record) async for record in daily_cursor
-        ]
-        items.append(serialized)
+        poll_id = str(item.get("poll_id") or "")
+        if ObjectId.is_valid(poll_id):
+            poll = await db.dedication_polls.find_one({"_id": ObjectId(poll_id)})
+            serialized["contest_title"] = _contest_label(poll)
+        serialized["daily_history"] = [public_document(record) async for record in db.dedication_daily_records.find(
+            {"participation_id": str(item["_id"])}
+        ).sort("date", 1)]
+        items.append(public_document(serialized))
     return {"items": items}
 
 
 @router.get("/api/admin/dedication/polls", include_in_schema=False)
 @router.get("/api/admin/consistency-league/challenges")
-async def admin_list_polls(_=Depends(require_role("admin", "superadmin"))):
+async def admin_list_contests(_=Depends(require_role("admin", "superadmin"))):
     from server import db
-
-    cursor = db.dedication_polls.find({}).sort("month_key", -1).limit(36)
+    await evaluate_all_active_participations(db)
     items = []
-    async for item in cursor:
+    for item in sorted(await _all_polls(db), key=lambda value: contest_start(value), reverse=True):
         serialized = public_document(item)
-        serialized["challenge_month_label"] = _challenge_month_label(item)
         poll_id = str(item["_id"])
+        serialized["phase"] = contest_phase(item)
+        serialized["starts_at"] = contest_start(item).isoformat()
         serialized["participant_counts"] = {
             "total": await db.dedication_participations.count_documents({"poll_id": poll_id}),
-            "active": await db.dedication_participations.count_documents(
-                {"poll_id": poll_id, "status": STATUS_ACTIVE}
-            ),
-            "completed": await db.dedication_participations.count_documents(
-                {"poll_id": poll_id, "status": STATUS_COMPLETED}
-            ),
-            "streak_broken": await db.dedication_participations.count_documents(
-                {"poll_id": poll_id, "status": STATUS_DISQUALIFIED}
-            ),
+            "active": await db.dedication_participations.count_documents({"poll_id": poll_id, "status": STATUS_ACTIVE}),
+            "winner": await db.dedication_participations.count_documents({"poll_id": poll_id, "status": STATUS_COMPLETED}),
+            "streak_broken": await db.dedication_participations.count_documents({"poll_id": poll_id, "status": STATUS_DISQUALIFIED}),
         }
         items.append(serialized)
     return {"items": items}
@@ -391,288 +279,151 @@ async def admin_list_polls(_=Depends(require_role("admin", "superadmin"))):
 
 @router.post("/api/admin/dedication/polls", status_code=201, include_in_schema=False)
 @router.post("/api/admin/consistency-league/challenges", status_code=201)
-async def admin_create_poll(
-    body: DedicationPollCreate,
-    admin=Depends(require_role("admin", "superadmin")),
-):
+async def admin_create_contest(body: DedicationPollCreate, admin=Depends(require_role("admin", "superadmin"))):
     from server import db
-
-    local_today = ist_now().date()
-    month_key = body.month_key or month_key_for(local_today)
-    try:
-        year, month = parse_month_key(month_key)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    now_value = utc_now().isoformat()
     document = body.model_dump()
-    document["registration_start_date"] = (
-        body.registration_start_date or date(year, month, 1).isoformat()
-    )
-    document["registration_end_date"] = (
-        body.registration_end_date or date(year, month, 10).isoformat()
-    )
-    _validate_registration_window(document)
-    document.update(
-        {
-            "month_key": month_key,
-            "created_by": str(admin["_id"]),
-            "created_at": now_value,
-            "updated_at": now_value,
-        }
-    )
+    if not body.contest_start_date:
+        raise HTTPException(status_code=422, detail="Contest start date is required")
+    _validate_window(document)
+    if contest_start(document) <= ist_now():
+        raise HTTPException(status_code=422, detail="Contest start must be in the future")
+    now_value = utc_now().isoformat()
+    contest_key = f"{body.contest_start_date}-{body.contest_start_time.replace(':', '')}-{uuid4().hex[:8]}"
+    document.update({
+        "contest_key": contest_key, "month_key": contest_key,
+        "lifecycle_state": "upcoming", "created_by": str(admin["_id"]),
+        "created_at": now_value, "updated_at": now_value,
+    })
     try:
         result = await db.dedication_polls.insert_one(document)
     except DuplicateKeyError as exc:
-        raise HTTPException(status_code=409, detail="A poll already exists for this month") from exc
+        raise HTTPException(status_code=409, detail="A contest already exists with these details") from exc
     document["_id"] = result.inserted_id
     return public_document(document)
 
 
 @router.put("/api/admin/dedication/polls/{poll_id}", include_in_schema=False)
 @router.put("/api/admin/consistency-league/challenges/{poll_id}")
-async def admin_update_poll(
-    poll_id: str,
-    body: DedicationPollUpdate,
-    _=Depends(require_role("admin", "superadmin")),
-):
+async def admin_update_contest(poll_id: str, body: DedicationPollUpdate, _=Depends(require_role("admin", "superadmin"))):
     from server import db
-
     if not ObjectId.is_valid(poll_id):
-        raise HTTPException(status_code=400, detail="Invalid poll ID")
+        raise HTTPException(status_code=400, detail="Invalid contest ID")
     existing = await db.dedication_polls.find_one({"_id": ObjectId(poll_id)})
     if not existing:
-        raise HTTPException(status_code=404, detail="Poll not found")
+        raise HTTPException(status_code=404, detail="Contest not found")
     updates = {key: value for key, value in body.model_dump().items() if value is not None}
-    _validate_registration_window(updates, existing)
+    if contest_phase(existing) == "upcoming":
+        _validate_window(updates, existing)
+    elif any(key in updates for key in ("contest_start_date", "contest_start_time", "registration_start_date", "registration_end_date")):
+        raise HTTPException(status_code=409, detail="Dates cannot be changed after the contest starts")
     updates["updated_at"] = utc_now().isoformat()
-    result = await db.dedication_polls.update_one(
-        {"_id": ObjectId(poll_id)}, {"$set": updates}
-    )
-    return public_document(await db.dedication_polls.find_one({"_id": ObjectId(poll_id)}))
+    await db.dedication_polls.update_one({"_id": existing["_id"]}, {"$set": updates})
+    return public_document(await db.dedication_polls.find_one({"_id": existing["_id"]}))
 
 
 @router.delete("/api/admin/consistency-league/challenges/{poll_id}")
-async def admin_delete_challenge(
-    poll_id: str,
-    _=Depends(require_role("admin", "superadmin")),
-):
-    """Delete a challenge and its participation records, but never test content."""
+async def admin_delete_contest(poll_id: str, _=Depends(require_role("admin", "superadmin"))):
     from server import db
-
     if not ObjectId.is_valid(poll_id):
-        raise HTTPException(status_code=400, detail="Invalid challenge ID")
+        raise HTTPException(status_code=400, detail="Invalid contest ID")
     poll = await db.dedication_polls.find_one({"_id": ObjectId(poll_id)})
     if not poll:
-        raise HTTPException(status_code=404, detail="Challenge not found")
-    participant_ids = [
-        str(item["_id"])
-        async for item in db.dedication_participations.find(
-            {"poll_id": poll_id}, {"_id": 1}
-        )
-    ]
-    daily_deleted = 0
-    if participant_ids:
-        result = await db.dedication_daily_records.delete_many(
-            {"participation_id": {"$in": participant_ids}}
-        )
-        daily_deleted = result.deleted_count
-    participants = await db.dedication_participations.delete_many({"poll_id": poll_id})
-    await db.dedication_polls.delete_one({"_id": ObjectId(poll_id)})
-    return {
-        "ok": True,
-        "deleted_participants": participants.deleted_count,
-        "deleted_daily_records": daily_deleted,
-    }
+        raise HTTPException(status_code=404, detail="Contest not found")
+    if contest_phase(poll) == "running":
+        raise HTTPException(status_code=409, detail="A running contest cannot be deleted")
+    ids = [str(item["_id"]) async for item in db.dedication_participations.find({"poll_id": poll_id})]
+    if ids:
+        await db.dedication_daily_records.delete_many({"participation_id": {"$in": ids}})
+    await db.dedication_participations.delete_many({"poll_id": poll_id})
+    await db.dedication_polls.delete_one({"_id": poll["_id"]})
+    return {"ok": True}
 
 
 @router.get("/api/admin/consistency-league/challenges/{poll_id}/participants")
-async def admin_list_challenge_participants(
-    poll_id: str,
-    status: str | None = Query(None),
-    search: str | None = Query(None),
-    limit: int = Query(200, ge=1, le=500),
-    _=Depends(require_role("admin", "superadmin")),
-):
+async def admin_list_participants(poll_id: str, status: str | None = Query(None), search: str | None = Query(None), limit: int = Query(200, ge=1, le=500), _=Depends(require_role("admin", "superadmin"))):
     from server import db
-
     if not ObjectId.is_valid(poll_id):
-        raise HTTPException(status_code=400, detail="Invalid challenge ID")
-    if not await db.dedication_polls.find_one({"_id": ObjectId(poll_id)}):
-        raise HTTPException(status_code=404, detail="Challenge not found")
+        raise HTTPException(status_code=400, detail="Invalid contest ID")
     await evaluate_all_active_participations(db)
-    query: dict = {"poll_id": poll_id}
+    query = {"poll_id": poll_id}
     if status in {STATUS_ACTIVE, STATUS_DISQUALIFIED, STATUS_COMPLETED}:
         query["status"] = status
-    cursor = db.dedication_participations.find(query).sort("joined_at", -1).limit(limit)
     items = []
-    normalized_search = (search or "").strip().lower()
-    async for participant in cursor:
-        raw_user_id = str(participant.get("user_id") or "")
-        user_query = (
-            {"_id": ObjectId(raw_user_id)}
-            if ObjectId.is_valid(raw_user_id)
-            else {"_id": raw_user_id}
-        )
-        student = await db.users.find_one(
-            user_query,
-            {"password_hash": 0, "refresh_tokens": 0},
-        )
-        haystack = " ".join(
-            str((student or {}).get(key) or "")
-            for key in ("name", "email", "student_id", "phone")
-        ).lower()
-        if normalized_search and normalized_search not in haystack:
+    needle = (search or "").strip().lower()
+    async for participant in db.dedication_participations.find(query).sort("joined_at", -1).limit(limit):
+        raw_id = str(participant.get("user_id") or "")
+        student = await db.users.find_one({"_id": ObjectId(raw_id)} if ObjectId.is_valid(raw_id) else {"_id": raw_id}, {"password_hash": 0, "refresh_tokens": 0})
+        haystack = " ".join(str((student or {}).get(key) or "") for key in ("name", "email", "student_id", "phone")).lower()
+        if needle and needle not in haystack:
             continue
         serialized = public_document(participant)
-        serialized["status_label"] = {
-            STATUS_ACTIVE: "Participating",
-            STATUS_DISQUALIFIED: "Streak Broken",
-            STATUS_COMPLETED: "Completed",
-        }.get(participant.get("status"), participant.get("status"))
+        serialized["status_label"] = {STATUS_ACTIVE: "In Contest", STATUS_DISQUALIFIED: "Streak Broken", STATUS_COMPLETED: "Winner"}.get(participant.get("status"), participant.get("status"))
         serialized["student"] = public_document(student) if student else None
-        daily_cursor = db.dedication_daily_records.find(
-            {"participation_id": str(participant["_id"])}
-        ).sort("date", -1)
-        serialized["daily_history"] = [
-            public_document(record) async for record in daily_cursor
-        ]
+        serialized["daily_history"] = [public_document(record) async for record in db.dedication_daily_records.find({"participation_id": str(participant["_id"])}).sort("date", -1)]
         items.append(serialized)
     return {"items": items, "total": len(items)}
 
 
-def _parse_join_date(value: str | None) -> date:
-    try:
-        return date.fromisoformat(value) if value else ist_now().date()
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="join_date must use YYYY-MM-DD format") from exc
-
-
-@router.post(
-    "/api/admin/consistency-league/challenges/{poll_id}/participants",
-    status_code=201,
-)
-async def admin_add_challenge_participant(
-    poll_id: str,
-    body: ConsistencyParticipantCreate,
-    _=Depends(require_role("admin", "superadmin")),
-):
+@router.post("/api/admin/consistency-league/challenges/{poll_id}/participants", status_code=201)
+async def admin_add_participant(poll_id: str, body: ConsistencyParticipantCreate, _=Depends(require_role("admin", "superadmin"))):
     from server import db
-
-    if not ObjectId.is_valid(poll_id):
-        raise HTTPException(status_code=400, detail="Invalid challenge ID")
+    if not ObjectId.is_valid(poll_id) or not ObjectId.is_valid(body.user_id):
+        raise HTTPException(status_code=400, detail="Invalid ID")
     poll = await db.dedication_polls.find_one({"_id": ObjectId(poll_id)})
     if not poll:
-        raise HTTPException(status_code=404, detail="Challenge not found")
-    if not ObjectId.is_valid(body.user_id):
-        raise HTTPException(status_code=400, detail="Invalid student ID")
+        raise HTTPException(status_code=404, detail="Contest not found")
+    if contest_phase(poll) != "upcoming":
+        raise HTTPException(status_code=409, detail="Participants cannot be added after the contest starts")
     student = await db.users.find_one({"_id": ObjectId(body.user_id), "role": "student"})
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
     if str(student.get("class_level") or "") not in (poll.get("class_levels") or []):
-        raise HTTPException(status_code=403, detail="This challenge is not available for the student's class")
-    await evaluate_user_participations(db, student)
-    active = await db.dedication_participations.find_one(
-        {"user_id": body.user_id, "status": STATUS_ACTIVE}
-    )
-    if active:
-        raise HTTPException(status_code=409, detail="Student is already participating in an active challenge")
-    if await db.dedication_participations.find_one(
-        {"user_id": body.user_id, "poll_id": poll_id}
-    ):
-        raise HTTPException(status_code=409, detail="Student already has a record for this challenge")
-
-    join_day = _parse_join_date(body.join_date)
-    local_now = ist_now()
-    joined_local = datetime.combine(join_day, local_now.timetz())
-    expires_local = add_one_calendar_month(joined_local)
+        raise HTTPException(status_code=403, detail="This contest is not available for the student's class")
     now_value = utc_now().isoformat()
     document = {
-        "user_id": body.user_id,
-        "poll_id": poll_id,
-        "month_key": poll["month_key"],
-        "class_level": str(student.get("class_level") or ""),
-        "status": STATUS_ACTIVE,
-        "join_date": join_day.isoformat(),
-        "joined_at": joined_local.astimezone(timezone.utc).isoformat(),
-        "expires_at": expires_local.astimezone(timezone.utc).isoformat(),
-        "dedication_percentage": 0.0,
-        "total_attempted_questions": 0,
-        "total_available_questions": 0,
-        "consecutive_participation_days": 0,
-        "completed_participation_days": 0,
-        "missed_dates": [],
-        "created_at": now_value,
-        "updated_at": now_value,
-        "added_by_admin": True,
+        "user_id": body.user_id, "poll_id": poll_id, "contest_key": poll.get("contest_key"),
+        "class_level": str(student.get("class_level") or ""), "status": STATUS_ACTIVE,
+        "join_date": ist_now().date().isoformat(), "joined_at": now_value,
+        "consecutive_participation_days": 0, "completed_participation_days": 0,
+        "missed_dates": [], "created_at": now_value, "updated_at": now_value, "added_by_admin": True,
     }
     try:
         result = await db.dedication_participations.insert_one(document)
     except DuplicateKeyError as exc:
-        raise HTTPException(status_code=409, detail="Student is already participating") from exc
+        raise HTTPException(status_code=409, detail="Student already joined this contest") from exc
     document["_id"] = result.inserted_id
-    document = await evaluate_participation(db, document, student) or document
-    serialized = public_document(document)
-    serialized["student"] = public_document(student)
-    return serialized
+    document["student"] = public_document(student)
+    return public_document(document)
 
 
 @router.put("/api/admin/consistency-league/participants/{participant_id}")
-async def admin_update_challenge_participant(
-    participant_id: str,
-    body: ConsistencyParticipantUpdate,
-    _=Depends(require_role("admin", "superadmin")),
-):
+async def admin_update_participant(participant_id: str, body: ConsistencyParticipantUpdate, _=Depends(require_role("admin", "superadmin"))):
     from server import db
-
     if not ObjectId.is_valid(participant_id):
         raise HTTPException(status_code=400, detail="Invalid participant ID")
-    participant = await db.dedication_participations.find_one(
-        {"_id": ObjectId(participant_id)}
-    )
+    participant = await db.dedication_participations.find_one({"_id": ObjectId(participant_id)})
     if not participant:
         raise HTTPException(status_code=404, detail="Participant not found")
-    updates = {
-        key: value for key, value in body.model_dump().items()
-        if value is not None and key != "join_date"
-    }
-    if body.join_date:
-        join_day = _parse_join_date(body.join_date)
-        joined_local = datetime.combine(join_day, ist_now().timetz())
-        updates.update({
-            "join_date": join_day.isoformat(),
-            "joined_at": joined_local.astimezone(timezone.utc).isoformat(),
-            "expires_at": add_one_calendar_month(joined_local).astimezone(timezone.utc).isoformat(),
-        })
+    updates = {key: value for key, value in body.model_dump().items() if value is not None and key != "join_date"}
     if body.status == STATUS_DISQUALIFIED:
-        updates["consecutive_participation_days"] = 0
-        updates.setdefault("disqualification_reason", "Streak Broken by administrator")
-        updates["disqualified_at"] = utc_now().isoformat()
+        updates.update({"consecutive_participation_days": 0, "disqualified_at": utc_now().isoformat()})
+        updates.setdefault("disqualification_reason", "Streak broken by administrator")
     updates["updated_at"] = utc_now().isoformat()
-    try:
-        await db.dedication_participations.update_one(
-            {"_id": participant["_id"]}, {"$set": updates}
-        )
-    except DuplicateKeyError as exc:
-        raise HTTPException(status_code=409, detail="Student already has another active challenge") from exc
-    return public_document(
-        await db.dedication_participations.find_one({"_id": participant["_id"]})
-    )
+    await db.dedication_participations.update_one({"_id": participant["_id"]}, {"$set": updates})
+    return public_document(await db.dedication_participations.find_one({"_id": participant["_id"]}))
 
 
 @router.delete("/api/admin/consistency-league/participants/{participant_id}")
-async def admin_remove_challenge_participant(
-    participant_id: str,
-    _=Depends(require_role("admin", "superadmin")),
-):
+async def admin_remove_participant(participant_id: str, _=Depends(require_role("admin", "superadmin"))):
     from server import db
-
     if not ObjectId.is_valid(participant_id):
         raise HTTPException(status_code=400, detail="Invalid participant ID")
-    participant = await db.dedication_participations.find_one(
-        {"_id": ObjectId(participant_id)}
-    )
+    participant = await db.dedication_participations.find_one({"_id": ObjectId(participant_id)})
     if not participant:
         raise HTTPException(status_code=404, detail="Participant not found")
+    poll = await db.dedication_polls.find_one({"_id": ObjectId(str(participant["poll_id"]))})
+    if poll and contest_phase(poll) != "upcoming":
+        raise HTTPException(status_code=409, detail="Participants cannot be removed after the contest starts")
     await db.dedication_daily_records.delete_many({"participation_id": participant_id})
     await db.dedication_participations.delete_one({"_id": participant["_id"]})
     return {"ok": True}
@@ -680,8 +431,6 @@ async def admin_remove_challenge_participant(
 
 @router.post("/api/admin/dedication/evaluate", include_in_schema=False)
 @router.post("/api/admin/consistency-league/evaluate")
-async def admin_evaluate_dedication(_=Depends(require_role("admin", "superadmin"))):
+async def admin_evaluate(_=Depends(require_role("admin", "superadmin"))):
     from server import db
-
-    processed = await evaluate_all_active_participations(db)
-    return {"ok": True, "processed": processed}
+    return {"ok": True, "processed": await evaluate_all_active_participations(db)}

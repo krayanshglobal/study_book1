@@ -36,7 +36,7 @@ class ApiEndpoints {
   static String testLeaderboard(String id) => '/api/tests/$id/leaderboard';
   static String testAttempts(String id) => '/api/tests/$id/attempts';
 
-  // Monthly Consistency League (legacy dedication endpoints remain on backend)
+  // Last-participant-standing contest (legacy aliases remain server-side)
   static const String dedicationStatus = '/api/consistency-league/status';
   static const String dedicationJoin = '/api/consistency-league/join';
   static const String dedicationHistory = '/api/consistency-league/history';

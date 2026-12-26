@@ -424,14 +424,15 @@ async def _startup():
         await db.dedication_participations.create_index(
             [("status", 1), ("expires_at", 1)]
         )
-        # Database-level protection against concurrent requests creating two
-        # active monthly cycles for the same student.
-        await db.dedication_participations.create_index(
-            [("user_id", 1)],
-            unique=True,
-            partialFilterExpression={"status": "active"},
-            name="one_active_dedication_poll_per_student",
-        )
+        # A student may be active in the current contest and pre-registered for
+        # the next one at the same time. The (user_id, poll_id) unique index
+        # above prevents duplicate enrollment in an individual contest.
+        try:
+            await db.dedication_participations.drop_index(
+                "one_active_dedication_poll_per_student"
+            )
+        except Exception:
+            pass
         await db.dedication_daily_records.create_index(
             [("participation_id", 1), ("date", 1)], unique=True
         )

@@ -83,7 +83,7 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
     final endTimeCtrl = TextEditingController(text: '21:00');
     final durationCtrl = TextEditingController(text: '60');
     String classLevel = '10';
-    String testType = 'dedication';
+    String testType = 'practice';
     bool premiumOnly = false;
     bool isPublished = true;
 
@@ -125,15 +125,14 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                   decoration: const InputDecoration(labelText: 'Type'),
                   items: const [
                     DropdownMenuItem(
-                        value: 'dedication',
-                        child: Text('Consistency League Test')),
+                        value: 'practice', child: Text('Practice Test')),
                     DropdownMenuItem(value: 'final', child: Text('Final Test')),
                   ],
                   onChanged: (v) =>
-                      setDialogState(() => testType = v ?? 'dedication'),
+                      setDialogState(() => testType = v ?? 'practice'),
                 ),
                 const SizedBox(height: 8),
-                if (testType == 'final') ...[
+                ...[
                   TextField(
                       controller: startDateCtrl,
                       decoration: const InputDecoration(
@@ -153,26 +152,12 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                       controller: endTimeCtrl,
                       decoration:
                           const InputDecoration(labelText: 'End Time (IST)')),
-                ] else ...[
-                  TextField(
-                      controller: startDateCtrl,
-                      decoration: const InputDecoration(
-                          labelText: 'League Test Date (YYYY-MM-DD)')),
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.blue.withAlpha(12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      'This daily test counts toward the Consistency League. Students must attempt at least 50% of its questions.',
-                      style: GoogleFonts.inter(
-                          fontSize: 12, color: AppColors.slate600),
-                    ),
-                  ),
                 ],
+                const SizedBox(height: 8),
+                Text(
+                    'Contest streaks use existing normal activity; this test is not tied to a contest.',
+                    style: GoogleFonts.inter(
+                        fontSize: 12, color: AppColors.slate600)),
                 const SizedBox(height: 8),
                 TextField(
                   controller: durationCtrl,
@@ -206,19 +191,12 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                       isError: true);
                   return;
                 }
-                if (testType == 'final' &&
-                    (startDateCtrl.text.trim().isEmpty ||
-                        startTimeCtrl.text.trim().isEmpty ||
-                        endDateCtrl.text.trim().isEmpty ||
-                        endTimeCtrl.text.trim().isEmpty)) {
-                  showToast(context,
-                      'Final tests require start and end dates and times',
-                      isError: true);
-                  return;
-                }
-                if (testType == 'dedication' &&
-                    startDateCtrl.text.trim().isEmpty) {
-                  showToast(context, 'Consistency League test date is required',
+                if (startDateCtrl.text.trim().isEmpty ||
+                    startTimeCtrl.text.trim().isEmpty ||
+                    endDateCtrl.text.trim().isEmpty ||
+                    endTimeCtrl.text.trim().isEmpty) {
+                  showToast(
+                      context, 'Tests require start and end dates and times',
                       isError: true);
                   return;
                 }
@@ -236,17 +214,13 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                     'premium_only': premiumOnly,
                     'question_ids': <String>[],
                   };
-                  if (testType == 'final') {
-                    body.addAll({
-                      'scheduled_date': startDateCtrl.text.trim(),
-                      'start_date': startDateCtrl.text.trim(),
-                      'start_time': startTimeCtrl.text.trim(),
-                      'end_date': endDateCtrl.text.trim(),
-                      'end_time': endTimeCtrl.text.trim(),
-                    });
-                  } else {
-                    body['dedication_date'] = startDateCtrl.text.trim();
-                  }
+                  body.addAll({
+                    'scheduled_date': startDateCtrl.text.trim(),
+                    'start_date': startDateCtrl.text.trim(),
+                    'start_time': startTimeCtrl.text.trim(),
+                    'end_date': endDateCtrl.text.trim(),
+                    'end_time': endTimeCtrl.text.trim(),
+                  });
                   await dioClient.post(ApiEndpoints.tests, data: body);
                   if (!mounted) return;
                   showToast(context, 'Test scheduled!');
@@ -311,9 +285,9 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
-                                      t.testType == 'dedication'
-                                          ? 'CONSISTENCY LEAGUE'
-                                          : 'FINAL TEST',
+                                      t.testType == 'final'
+                                          ? 'FINAL TEST'
+                                          : 'PRACTICE TEST',
                                       style: GoogleFonts.inter(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w700,
@@ -360,9 +334,7 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                                     fontWeight: FontWeight.w600,
                                     color: AppColors.navy)),
                             Text(
-                                t.testType == 'dedication'
-                                    ? 'Class ${t.classLevel} • ${t.dedicationDate.isEmpty ? "Legacy test" : t.dedicationDate} • ${t.durationMinutes} min'
-                                    : 'Class ${t.classLevel} • ${t.scheduledDate} ${t.startTime}–${t.endDate.isNotEmpty ? t.endDate : t.scheduledDate} ${t.endTime} IST',
+                                'Class ${t.classLevel} • ${t.scheduledDate.isEmpty ? t.dedicationDate : t.scheduledDate} ${t.startTime}–${t.endDate.isNotEmpty ? t.endDate : t.scheduledDate} ${t.endTime} IST',
                                 style: GoogleFonts.inter(
                                     fontSize: 12, color: AppColors.slate500)),
                           ],

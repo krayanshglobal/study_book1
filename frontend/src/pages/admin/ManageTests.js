@@ -16,7 +16,7 @@ import { Plus, Trash2, Pencil, ClipboardCheck, ClipboardList, RefreshCw, ArrowLe
 import RichEditor from "@/components/RichEditor";
 
 const empty = {
-  title: "", description: "", test_type: "dedication", class_level: "10", subject: "maths",
+  title: "", description: "", test_type: "practice", class_level: "10", subject: "maths",
   dedication_date: "",
   scheduled_date: "", start_date: "", start_time: "20:00", end_date: "", end_time: "21:00", duration_minutes: 60,
   negative_marking: true, question_ids: [], is_published: false,
@@ -36,10 +36,10 @@ const emptyQ = {
   allow_file_upload: false,
 };
 
-const registrationDefaults = (monthKey) => ({
-  registration_start_date: `${monthKey}-01`,
+const registrationDefaults = (startDate) => ({
+  registration_start_date: startDate,
   registration_start_time: "00:00",
-  registration_end_date: `${monthKey}-10`,
+  registration_end_date: startDate,
   registration_end_time: "23:59",
 });
 
@@ -108,8 +108,9 @@ export default function ManageTests() {
   const [testLbStatus, setTestLbStatus] = useState({});
   const [dedicationPolls, setDedicationPolls] = useState([]);
   const [pollsLoading, setPollsLoading] = useState(false);
-  const [pollMonth, setPollMonth] = useState(new Date().toISOString().slice(0, 7));
-  const [pollWindow, setPollWindow] = useState(() => registrationDefaults(new Date().toISOString().slice(0, 7)));
+  const defaultContestDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const [pollStart, setPollStart] = useState({ contest_start_date: defaultContestDate, contest_start_time: "09:00" });
+  const [pollWindow, setPollWindow] = useState(() => registrationDefaults(new Date().toISOString().slice(0, 10)));
   const [pollEdit, setPollEdit] = useState(null);
   const [participantsPoll, setParticipantsPoll] = useState(null);
   const [participants, setParticipants] = useState([]);
@@ -149,10 +150,10 @@ export default function ManageTests() {
   const createDedicationPoll = async () => {
     try {
       await api.post("/api/admin/consistency-league/challenges", {
-        month_key: pollMonth,
+        ...pollStart,
         ...pollWindow,
       });
-      toast.success(`Consistency League created for ${pollMonth}`);
+      toast.success("Next Consistency League contest created");
       loadDedicationPolls();
     } catch (err) { toast.error(formatApiError(err)); }
   };
@@ -168,6 +169,8 @@ export default function ManageTests() {
         registration_start_time: pollEdit.registration_start_time || "00:00",
         registration_end_date: pollEdit.registration_end_date,
         registration_end_time: pollEdit.registration_end_time || "23:59",
+        contest_start_date: pollEdit.contest_start_date,
+        contest_start_time: pollEdit.contest_start_time || "00:00",
         is_active: pollEdit.is_active,
       });
       toast.success("Challenge updated");
@@ -384,7 +387,7 @@ export default function ManageTests() {
     setForm({
       ...empty,
       ...t,
-      test_type: t.test_type === "mock" ? "dedication" : t.test_type,
+      test_type: ["mock", "dedication"].includes(t.test_type) ? "practice" : t.test_type,
       start_date: t.start_date || t.scheduled_date || "",
       end_date: t.end_date || (t.test_type === "final" ? t.scheduled_date : "") || "",
       end_time: t.test_type === "final" ? (t.end_time || "21:00") : "",
@@ -405,13 +408,14 @@ export default function ManageTests() {
         if (!editing && start < new Date()) { toast.error("Start date and time cannot be in the past"); return; }
         if (new Date(`${payload.end_date}T${payload.end_time}:00+05:30`) <= start) { toast.error("End date and time must be after the start"); return; }
       } else {
-        if (!payload.dedication_date) { toast.error("Consistency League tests require a test date"); return; }
-        payload.test_type = "dedication";
-        delete payload.scheduled_date;
-        delete payload.start_date;
-        delete payload.start_time;
-        delete payload.end_date;
-        delete payload.end_time;
+        payload.scheduled_date = payload.start_date;
+        if (!payload.start_date || !payload.start_time) { toast.error("Practice tests require a start date and time"); return; }
+        if (!payload.end_date || !payload.end_time) { toast.error("Practice tests require an end date and time"); return; }
+        const start = new Date(`${payload.start_date}T${payload.start_time}:00+05:30`);
+        if (!editing && start < new Date()) { toast.error("Start date and time cannot be in the past"); return; }
+        if (new Date(`${payload.end_date}T${payload.end_time}:00+05:30`) <= start) { toast.error("End date and time must be after the start"); return; }
+        payload.test_type = "practice";
+        delete payload.dedication_date;
       }
       if (!payload.duration_minutes || payload.duration_minutes < 1) { toast.error("Duration must be at least one minute"); return; }
       if (payload.unlock_score_required === "" || payload.unlock_score_required === null) payload.unlock_score_required = null;
@@ -572,24 +576,21 @@ export default function ManageTests() {
                     <div className="min-w-0"><Label>Type</Label>
                       <Select value={form.test_type} onValueChange={(v) => setF("test_type", v)}>
                         <SelectTrigger className="mt-1 w-full min-w-0"><SelectValue /></SelectTrigger>
-                        <SelectContent><SelectItem value="dedication">Consistency League Test</SelectItem><SelectItem value="final">Final</SelectItem></SelectContent>
+                        <SelectContent><SelectItem value="practice">Practice Test</SelectItem><SelectItem value="final">Final</SelectItem></SelectContent>
                       </Select>
                     </div>
                   </div>
                   <div><Label>Description</Label><Textarea rows={2} value={form.description} onChange={(e) => setF("description", e.target.value)} /></div>
-                  <div className={`grid min-w-0 grid-cols-1 gap-3 ${form.test_type === "final" ? "sm:grid-cols-2 xl:grid-cols-5" : "sm:grid-cols-2"}`}>
+                  <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
                     <div className="min-w-0"><Label>Class</Label><Select value={form.class_level} onValueChange={(v) => setF("class_level", v)}><SelectTrigger className="mt-1 w-full min-w-0"><SelectValue /></SelectTrigger><SelectContent>{["8","9","10"].map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent></Select></div>
-                    {form.test_type === "final" && <>
+                    <>
                       <div className="min-w-0"><Label>Start date</Label><Input type="date" min={editing ? undefined : today} data-testid="test-date-input" value={form.start_date || ""} onChange={(e) => setF("start_date", e.target.value)} className="mt-1 w-full min-w-0" /></div>
                       <div className="min-w-0"><Label>Start time (IST)</Label><Input type="time" value={form.start_time || ""} onChange={(e) => setF("start_time", e.target.value)} className="mt-1 w-full min-w-0" /></div>
                       <div className="min-w-0"><Label>End date</Label><Input type="date" min={form.start_date || today} value={form.end_date || ""} onChange={(e) => setF("end_date", e.target.value)} className="mt-1 w-full min-w-0" /></div>
                       <div className="min-w-0"><Label>End time (IST)</Label><Input type="time" value={form.end_time || ""} onChange={(e) => setF("end_time", e.target.value)} className="mt-1 w-full min-w-0" /></div>
-                    </>}
-                    {form.test_type === "dedication" && (
-                      <div className="min-w-0"><Label>Consistency League test date</Label><Input type="date" min={editing ? undefined : today} value={form.dedication_date || ""} onChange={(e) => setF("dedication_date", e.target.value)} className="mt-1 w-full min-w-0" /></div>
-                    )}
+                    </>
                   </div>
-                  {form.test_type === "dedication" && <p className="text-xs text-[#64748B]">This daily test counts toward the Consistency League. Students must attempt at least 50% of its available questions.</p>}
+                  <p className="text-xs text-[#64748B]">Practice and final tests work normally. Contest streaks are calculated separately from a student's existing daily activity.</p>
                   <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="min-w-0"><Label>Duration (min)</Label><Input type="number" value={form.duration_minutes} onChange={(e) => setF("duration_minutes", parseInt(e.target.value))} className="mt-1 w-full min-w-0" /></div>
                     <div className="flex min-w-0 items-center gap-2 sm:items-end sm:pb-3"><Switch className="shrink-0" checked={form.negative_marking} onCheckedChange={(v) => setF("negative_marking", v)} id="neg" /><Label className="leading-tight" htmlFor="neg">Negative marking</Label></div>
@@ -604,7 +605,7 @@ export default function ManageTests() {
                           <SelectTrigger className="mt-1 w-full min-w-0"><SelectValue placeholder="None" /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="none">None</SelectItem>
-                            {tests.filter((t) => ["mock", "dedication"].includes(t.test_type) && t._id && t._id !== editing && t._id !== "").map((t) => (
+                            {tests.filter((t) => ["mock", "dedication", "practice"].includes(t.test_type) && t._id && t._id !== editing && t._id !== "").map((t) => (
                               <SelectItem key={t._id} value={t._id}>{t.title}</SelectItem>
                             ))}
                           </SelectContent>
@@ -908,34 +909,34 @@ export default function ManageTests() {
       <Card className="mt-6 rounded-2xl border-purple-200 bg-gradient-to-r from-amber-50 via-purple-50 to-blue-50 p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7C3AED]">Monthly participation challenge</div>
+            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7C3AED]">Last participant standing</div>
             <h2 className="mt-1 font-serif text-2xl font-semibold text-[#0F1B4C]">Consistency League</h2>
             <p className="mt-1 text-sm text-[#64748B]">Manage challenges, participants, attendance, streaks and completion.</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <div><Label className="text-xs">Challenge month</Label><Input type="month" value={pollMonth} onChange={(event) => { const month = event.target.value; setPollMonth(month); if (month) setPollWindow(registrationDefaults(month)); }} className="mt-1 w-40 bg-white" /></div>
+            <div><Label className="text-xs">Contest starts</Label><div className="mt-1 flex gap-1"><Input aria-label="Contest start date" type="date" value={pollStart.contest_start_date} onChange={(event) => setPollStart((value) => ({ ...value, contest_start_date: event.target.value }))} className="w-36 bg-white" /><Input aria-label="Contest start time" type="time" value={pollStart.contest_start_time} onChange={(event) => setPollStart((value) => ({ ...value, contest_start_time: event.target.value }))} className="w-28 bg-white" /></div></div>
             <div><Label className="text-xs">Registration starts</Label><div className="mt-1 flex gap-1"><Input aria-label="Registration start date" type="date" value={pollWindow.registration_start_date} onChange={(event) => setPollWindow((value) => ({ ...value, registration_start_date: event.target.value }))} className="w-36 bg-white" /><Input aria-label="Registration start time" type="time" value={pollWindow.registration_start_time} onChange={(event) => setPollWindow((value) => ({ ...value, registration_start_time: event.target.value }))} className="w-28 bg-white" /></div></div>
             <div><Label className="text-xs">Registration ends</Label><div className="mt-1 flex gap-1"><Input aria-label="Registration end date" type="date" value={pollWindow.registration_end_date} onChange={(event) => setPollWindow((value) => ({ ...value, registration_end_date: event.target.value }))} className="w-36 bg-white" /><Input aria-label="Registration end time" type="time" value={pollWindow.registration_end_time} onChange={(event) => setPollWindow((value) => ({ ...value, registration_end_time: event.target.value }))} className="w-28 bg-white" /></div></div>
-            <Button variant="outline" className="rounded-full" onClick={createDedicationPoll}>Create month</Button>
+            <Button variant="outline" className="rounded-full" onClick={createDedicationPoll}>Create next contest</Button>
             <Button variant="outline" className="rounded-full" onClick={evaluateDedication}>Evaluate now</Button>
           </div>
         </div>
         <div className="mt-3 text-xs text-[#64748B]">
-          {pollsLoading ? "Loading monthly challenge…" : dedicationPolls[0] ? `${dedicationPolls[0].challenge_month_label || dedicationPolls[0].month_key} Challenge · ${dedicationPolls[0].is_active ? "Active" : "Inactive"} · registration ${dedicationPolls[0].registration_start_date} ${dedicationPolls[0].registration_start_time || "00:00"} to ${dedicationPolls[0].registration_end_date} ${dedicationPolls[0].registration_end_time || "23:59"} IST` : "No monthly challenge found."}
+          {pollsLoading ? "Loading contests…" : dedicationPolls[0] ? `${dedicationPolls[0].phase || "upcoming"} · starts ${dedicationPolls[0].contest_start_date} ${dedicationPolls[0].contest_start_time || "00:00"} IST · registration ${dedicationPolls[0].registration_start_date} ${dedicationPolls[0].registration_start_time || "00:00"} to ${dedicationPolls[0].registration_end_date} ${dedicationPolls[0].registration_end_time || "23:59"} IST` : "No contest found."}
         </div>
         {dedicationPolls.length > 0 && (
           <div className="mt-4 grid gap-3 lg:grid-cols-2">
             {dedicationPolls.slice(0, 6).map((poll) => (
               <div key={poll._id} className="rounded-xl border border-purple-100 bg-white p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
-                  <div><div className="font-semibold text-[#0F1B4C]">{poll.title || "Consistency League"}</div><div className="mt-1 text-xs text-[#64748B]">{poll.challenge_month_label || poll.month_key} Challenge · Classes {(poll.class_levels || []).join(", ")}</div></div>
-                  <Badge className={poll.is_active ? "bg-emerald-600" : "bg-slate-400"}>{poll.is_active ? "ACTIVE" : "INACTIVE"}</Badge>
+                  <div><div className="font-semibold text-[#0F1B4C]">{poll.title || "Consistency League"}</div><div className="mt-1 text-xs text-[#64748B]">Starts {poll.contest_start_date} {poll.contest_start_time || "00:00"} IST · Classes {(poll.class_levels || []).join(", ")}</div></div>
+                  <Badge className={poll.phase === "running" ? "bg-emerald-600" : poll.phase === "completed" ? "bg-violet-600" : "bg-amber-500"}>{(poll.phase || "upcoming").toUpperCase()}</Badge>
                 </div>
                 <p className="mt-2 line-clamp-2 text-xs text-[#64748B]">{poll.description}</p>
                 <div className="mt-3 grid grid-cols-4 gap-2 text-center text-xs">
                   <div className="rounded-lg bg-slate-50 p-2"><div className="font-bold text-[#0F1B4C]">{poll.participant_counts?.total || 0}</div><div className="text-[#64748B]">Total</div></div>
                   <div className="rounded-lg bg-blue-50 p-2"><div className="font-bold text-blue-700">{poll.participant_counts?.active || 0}</div><div className="text-[#64748B]">Active</div></div>
-                  <div className="rounded-lg bg-emerald-50 p-2"><div className="font-bold text-emerald-700">{poll.participant_counts?.completed || 0}</div><div className="text-[#64748B]">Done</div></div>
+                  <div className="rounded-lg bg-emerald-50 p-2"><div className="font-bold text-emerald-700">{poll.participant_counts?.winner || 0}</div><div className="text-[#64748B]">Winner</div></div>
                   <div className="rounded-lg bg-amber-50 p-2"><div className="font-bold text-amber-700">{poll.participant_counts?.streak_broken || 0}</div><div className="text-[#64748B]">Broken</div></div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -960,7 +961,11 @@ export default function ManageTests() {
               <div><Label>Registration start (IST)</Label><div className="mt-1 grid grid-cols-[1fr_110px] gap-2"><Input type="date" value={pollEdit.registration_start_date || ""} onChange={(event) => setPollEdit((value) => ({ ...value, registration_start_date: event.target.value }))} /><Input type="time" value={pollEdit.registration_start_time || "00:00"} onChange={(event) => setPollEdit((value) => ({ ...value, registration_start_time: event.target.value }))} /></div></div>
               <div><Label>Registration end (IST)</Label><div className="mt-1 grid grid-cols-[1fr_110px] gap-2"><Input type="date" value={pollEdit.registration_end_date || ""} onChange={(event) => setPollEdit((value) => ({ ...value, registration_end_date: event.target.value }))} /><Input type="time" value={pollEdit.registration_end_time || "23:59"} onChange={(event) => setPollEdit((value) => ({ ...value, registration_end_time: event.target.value }))} /></div></div>
             </div>
-            <p className="text-xs text-[#64748B]">Students can join only inside this admin-defined window. All times use Asia/Kolkata (IST).</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><Label>Contest start date</Label><Input className="mt-1" type="date" value={pollEdit.contest_start_date || ""} onChange={(event) => setPollEdit((value) => ({ ...value, contest_start_date: event.target.value }))} /></div>
+              <div><Label>Contest start time (IST)</Label><Input className="mt-1" type="time" value={pollEdit.contest_start_time || "00:00"} onChange={(event) => setPollEdit((value) => ({ ...value, contest_start_time: event.target.value }))} /></div>
+            </div>
+            <p className="text-xs text-[#64748B]">Joining closes before the contest starts. Eliminated students must wait for the next contest.</p>
             <div>
               <Label>Eligible classes</Label>
               <div className="mt-2 flex gap-4">
@@ -983,21 +988,21 @@ export default function ManageTests() {
                 {participants.map((participant) => <div key={participant._id} className="rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div><div className="font-semibold text-[#0F1B4C]">{participant.student?.name || "Unknown student"}</div><div className="text-xs text-[#64748B]">{participant.student?.email} · {participant.student?.student_id || "No student ID"} · Class {participant.class_level}</div></div>
-                    <Badge className={participant.status === "active" ? "bg-blue-600" : participant.status === "completed" ? "bg-emerald-600" : "bg-amber-600"}>{participant.status_label || participant.status}</Badge>
+                    <Badge className={participant.status === "active" || participant.status === "completed" ? "bg-emerald-600" : "bg-red-600"}>{participant.status_label || participant.status}</Badge>
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-                    <div className="rounded-lg bg-slate-50 p-2"><span className="text-[#64748B]">Participation</span><div className="font-bold">{participant.dedication_percentage || 0}%</div></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="text-[#64748B]">Status</span><div className="font-bold">{participant.status_label || participant.status}</div></div>
                     <div className="rounded-lg bg-slate-50 p-2"><span className="text-[#64748B]">Streak</span><div className="font-bold">{participant.consecutive_participation_days || 0} days</div></div>
-                    <div className="rounded-lg bg-slate-50 p-2"><span className="text-[#64748B]">Attempted</span><div className="font-bold">{participant.total_attempted_questions || 0}/{participant.total_available_questions || 0}</div></div>
-                    <div className="rounded-lg bg-slate-50 p-2"><span className="text-[#64748B]">Cycle</span><div className="font-bold">{participant.join_date}</div></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="text-[#64748B]">Active days</span><div className="font-bold">{participant.completed_participation_days || 0}</div></div>
+                    <div className="rounded-lg bg-slate-50 p-2"><span className="text-[#64748B]">Joined</span><div className="font-bold">{participant.join_date}</div></div>
                   </div>
-                  <details className="mt-3 text-xs"><summary className="cursor-pointer font-semibold text-[#7C3AED]">Attendance history ({participant.daily_history?.length || 0})</summary><div className="mt-2 max-h-36 overflow-auto rounded-lg bg-slate-50 p-2">{(participant.daily_history || []).map((day) => <div key={day.date} className="flex justify-between border-b border-white py-1"><span>{day.date}</span><span>{day.status} · {day.attempted_questions || 0}/{day.total_available_questions || 0}</span></div>)}</div></details>
+                  <details className="mt-3 text-xs"><summary className="cursor-pointer font-semibold text-[#7C3AED]">Activity history ({participant.daily_history?.length || 0})</summary><div className="mt-2 max-h-36 overflow-auto rounded-lg bg-slate-50 p-2">{(participant.daily_history || []).map((day) => <div key={day.date} className="flex justify-between border-b border-white py-1"><span>{day.date}</span><span>{day.status} · {day.activity_count || 0} activities</span></div>)}</div></details>
                   <div className="mt-3 flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setParticipantEdit({ ...participant })}><Pencil size={13} className="mr-1" /> Edit</Button><Button size="sm" variant="ghost" className="text-red-600" onClick={() => removeParticipant(participant)}><Trash2 size={13} className="mr-1" /> Remove</Button></div>
                 </div>)}
               </div>}
             </div>
             <div className="rounded-xl border border-purple-100 bg-purple-50/50 p-4">
-              <div className="font-semibold text-[#0F1B4C]">Add student</div><p className="mt-1 text-xs text-[#64748B]">A student can have only one active challenge.</p>
+              <div className="font-semibold text-[#0F1B4C]">Add student</div><p className="mt-1 text-xs text-[#64748B]">A student can join once per contest and may pre-register for the next one.</p>
               <div className="mt-3 flex gap-2"><Input value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Name, email or ID" /><Button size="icon" variant="outline" onClick={searchStudents}><Search size={15} /></Button></div>
               <div className="mt-3 max-h-80 space-y-2 overflow-auto">{studentResults.map((student) => <div key={student._id} className="rounded-lg border bg-white p-3"><div className="text-sm font-semibold text-[#0F1B4C]">{student.name}</div><div className="text-xs text-[#64748B]">{student.email} · Class {student.class_level}</div><Button size="sm" className="mt-2 w-full bg-[#7C3AED]" onClick={() => addParticipant(student)}>Add participant</Button></div>)}</div>
             </div>
@@ -1007,8 +1012,7 @@ export default function ManageTests() {
 
       <Dialog open={!!participantEdit} onOpenChange={(value) => { if (!value) setParticipantEdit(null); }}>
         <DialogContent className="max-w-md"><DialogHeader><DialogTitle className="font-serif">Edit participant</DialogTitle></DialogHeader>{participantEdit && <div className="space-y-4">
-          <div><Label>Status</Label><Select value={participantEdit.status} onValueChange={(status) => setParticipantEdit((value) => ({ ...value, status }))}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">Participating</SelectItem><SelectItem value="disqualified">Streak Broken</SelectItem><SelectItem value="completed">Completed</SelectItem></SelectContent></Select></div>
-          <div><Label>Joining date (Asia/Kolkata)</Label><Input className="mt-1" type="date" value={participantEdit.join_date || ""} onChange={(event) => setParticipantEdit((value) => ({ ...value, join_date: event.target.value }))} /></div>
+          <div><Label>Status</Label><Select value={participantEdit.status} onValueChange={(status) => setParticipantEdit((value) => ({ ...value, status }))}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">In Contest</SelectItem><SelectItem value="disqualified">Streak Broken</SelectItem><SelectItem value="completed">Winner</SelectItem></SelectContent></Select></div>
           {participantEdit.status === "disqualified" && <div><Label>Reason</Label><Textarea className="mt-1" value={participantEdit.disqualification_reason || ""} onChange={(event) => setParticipantEdit((value) => ({ ...value, disqualification_reason: event.target.value }))} /></div>}
           <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setParticipantEdit(null)}>Cancel</Button><Button className="bg-[#7C3AED]" onClick={saveParticipantEdit}>Save participant</Button></div>
         </div>}</DialogContent>
@@ -1029,12 +1033,12 @@ export default function ManageTests() {
             <div className="flex items-start justify-between">
               <div>
                 <div className="flex items-center gap-2">
-                  <Badge className={t.test_type === "final" ? "bg-[#7C3AED]" : "bg-slate-200 text-[#0F1B4C]"}>{t.test_type === "final" ? "FINAL" : "CONSISTENCY LEAGUE"}</Badge>
+                  <Badge className={t.test_type === "final" ? "bg-[#7C3AED]" : "bg-slate-200 text-[#0F1B4C]"}>{t.test_type === "final" ? "FINAL" : "PRACTICE"}</Badge>
                   {t.is_published ? <Badge className="bg-green-600">PUBLISHED</Badge> : <Badge variant="outline">DRAFT</Badge>}
                   <Badge className={t.premium_only ? "bg-amber-500" : "bg-emerald-600"}>{t.premium_only ? "PREMIUM" : "FREE"}</Badge>
                 </div>
                 <div className="mt-3 font-serif text-xl text-[#0F1B4C] font-semibold">{t.title}</div>
-                <div className="text-xs text-[#64748B] mt-1">Class {t.class_level} {t.test_type === "final" ? `· ${t.start_date || t.scheduled_date} ${t.start_time} IST · ends ${t.end_date || t.scheduled_date} ${t.end_time} IST` : `· ${t.dedication_date || "legacy anytime"} · ${t.duration_minutes} min`} · {t.question_ids?.length || 0} qns</div>
+                <div className="text-xs text-[#64748B] mt-1">Class {t.class_level} · {t.start_date || t.scheduled_date || t.dedication_date || "legacy anytime"} · {t.duration_minutes} min · {t.question_ids?.length || 0} qns</div>
               </div>
               <div className="flex flex-col items-end gap-2">
                 <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); openEdit(t); }} data-testid={`test-edit-${t._id}`}><Pencil size={16} /></Button>

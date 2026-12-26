@@ -160,20 +160,7 @@ class _State extends ConsumerState<StudentDashboardScreen> {
     List leaderboard = [];
     Map? referrals;
     List announcements = [];
-    Map<String, dynamic>? dedication = {
-      'banner': {
-        'state': 'no_contest',
-        'status_label': 'Not in a Contest',
-        'status_color': 'red',
-        'title': 'Consistency League',
-        'message':
-            'No contest is scheduled yet. Normal tests remain available.',
-        'button_label': 'View Contest',
-        'button_enabled': true,
-        'streak_days': 0,
-        'upcoming': null,
-      },
-    };
+    Map<String, dynamic>? dedication;
     List<PromoModel> promos = [];
     double testPoints = 0;
 

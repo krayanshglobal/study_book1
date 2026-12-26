@@ -92,7 +92,7 @@ def _upcoming_payload(poll: dict | None) -> dict | None:
     }
 
 
-def _banner(poll: dict | None, participation: dict | None, upcoming: dict | None) -> dict:
+def _banner(poll: dict | None, participation: dict | None, upcoming: dict | None) -> dict | None:
     upcoming_payload = _upcoming_payload(upcoming)
     if poll and participation:
         status = participation.get("status")
@@ -158,17 +158,9 @@ def _banner(poll: dict | None, participation: dict | None, upcoming: dict | None
             "button_enabled": can_join,
             "upcoming": upcoming_payload,
         }
-    return {
-        "state": "no_contest",
-        "status_label": "Not in a Contest",
-        "status_color": "red",
-        "title": "Consistency League",
-        "message": "No contest is scheduled yet. Normal tests remain available.",
-        "streak_days": 0,
-        "button_label": "No Contest Scheduled",
-        "button_enabled": False,
-        "upcoming": None,
-    }
+    # Do not manufacture a contest status. The client renders a banner only
+    # after an administrator has created a current or upcoming contest.
+    return None
 
 
 @router.get("/api/dedication/status", include_in_schema=False)

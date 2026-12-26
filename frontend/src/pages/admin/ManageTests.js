@@ -18,7 +18,7 @@ import RichEditor from "@/components/RichEditor";
 const empty = {
   title: "", description: "", test_type: "practice", class_level: "10", subject: "maths",
   dedication_date: "",
-  scheduled_date: "", start_date: "", start_time: "20:00", end_date: "", end_time: "21:00", duration_minutes: 60,
+  scheduled_date: "", start_date: "", start_time: "20:00", end_date: "", end_time: "", duration_minutes: 60,
   negative_marking: true, question_ids: [], is_published: false,
   unlock_score_required: null, prerequisite_test_id: null, premium_only: false,
 };
@@ -389,8 +389,8 @@ export default function ManageTests() {
       ...t,
       test_type: ["mock", "dedication"].includes(t.test_type) ? "practice" : t.test_type,
       start_date: t.start_date || t.scheduled_date || "",
-      end_date: t.end_date || (t.test_type === "final" ? t.scheduled_date : "") || "",
-      end_time: t.test_type === "final" ? (t.end_time || "21:00") : "",
+      end_date: t.end_date || "",
+      end_time: t.end_time || "",
       question_ids: [...(t.question_ids || [])],
     });
     setEditing(t._id); setShowAddQ(false); setQForm({ ...emptyQ }); setDraftQuestions([]); setOpen(true);
@@ -403,17 +403,15 @@ export default function ManageTests() {
       if (payload.test_type === "final") {
         payload.scheduled_date = payload.start_date;
         if (!payload.start_date || !payload.start_time) { toast.error("Final tests require a start date and time"); return; }
-        if (!payload.end_date || !payload.end_time) { toast.error("Final tests require an end date and time"); return; }
         const start = new Date(`${payload.start_date}T${payload.start_time}:00+05:30`);
         if (!editing && start < new Date()) { toast.error("Start date and time cannot be in the past"); return; }
-        if (new Date(`${payload.end_date}T${payload.end_time}:00+05:30`) <= start) { toast.error("End date and time must be after the start"); return; }
+        if (payload.end_time && new Date(`${payload.end_date || payload.start_date}T${payload.end_time}:00+05:30`) <= start) { toast.error("End date and time must be after the start"); return; }
       } else {
         payload.scheduled_date = payload.start_date;
         if (!payload.start_date || !payload.start_time) { toast.error("Practice tests require a start date and time"); return; }
-        if (!payload.end_date || !payload.end_time) { toast.error("Practice tests require an end date and time"); return; }
         const start = new Date(`${payload.start_date}T${payload.start_time}:00+05:30`);
         if (!editing && start < new Date()) { toast.error("Start date and time cannot be in the past"); return; }
-        if (new Date(`${payload.end_date}T${payload.end_time}:00+05:30`) <= start) { toast.error("End date and time must be after the start"); return; }
+        if (payload.end_time && new Date(`${payload.end_date || payload.start_date}T${payload.end_time}:00+05:30`) <= start) { toast.error("End date and time must be after the start"); return; }
         payload.test_type = "practice";
         delete payload.dedication_date;
       }
@@ -586,11 +584,11 @@ export default function ManageTests() {
                     <>
                       <div className="min-w-0"><Label>Start date</Label><Input type="date" min={editing ? undefined : today} data-testid="test-date-input" value={form.start_date || ""} onChange={(e) => setF("start_date", e.target.value)} className="mt-1 w-full min-w-0" /></div>
                       <div className="min-w-0"><Label>Start time (IST)</Label><Input type="time" value={form.start_time || ""} onChange={(e) => setF("start_time", e.target.value)} className="mt-1 w-full min-w-0" /></div>
-                      <div className="min-w-0"><Label>End date</Label><Input type="date" min={form.start_date || today} value={form.end_date || ""} onChange={(e) => setF("end_date", e.target.value)} className="mt-1 w-full min-w-0" /></div>
-                      <div className="min-w-0"><Label>End time (IST)</Label><Input type="time" value={form.end_time || ""} onChange={(e) => setF("end_time", e.target.value)} className="mt-1 w-full min-w-0" /></div>
+                      <div className="min-w-0"><Label>End date (optional)</Label><Input type="date" min={form.start_date || today} value={form.end_date || ""} onChange={(e) => setF("end_date", e.target.value)} className="mt-1 w-full min-w-0" /></div>
+                      <div className="min-w-0"><Label>End time (optional, IST)</Label><Input type="time" value={form.end_time || ""} onChange={(e) => setF("end_time", e.target.value)} className="mt-1 w-full min-w-0" /></div>
                     </>
                   </div>
-                  <p className="text-xs text-[#64748B]">Practice and final tests work normally. Contest streaks are calculated separately from a student's existing daily activity.</p>
+                  <p className="text-xs text-[#64748B]">End date/time is optional; when omitted, the test ends after its duration. Contest streaks use the student's normal activity.</p>
                   <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="min-w-0"><Label>Duration (min)</Label><Input type="number" value={form.duration_minutes} onChange={(e) => setF("duration_minutes", parseInt(e.target.value))} className="mt-1 w-full min-w-0" /></div>
                     <div className="flex min-w-0 items-center gap-2 sm:items-end sm:pb-3"><Switch className="shrink-0" checked={form.negative_marking} onCheckedChange={(v) => setF("negative_marking", v)} id="neg" /><Label className="leading-tight" htmlFor="neg">Negative marking</Label></div>

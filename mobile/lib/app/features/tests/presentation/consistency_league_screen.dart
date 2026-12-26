@@ -66,6 +66,9 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final hasContest = _data?['current_contest'] is Map ||
+        _data?['next_contest'] is Map ||
+        _data?['poll'] is Map;
     return MainScaffold(
       title: 'Consistency League',
       showBack: true,
@@ -78,10 +81,15 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 22, 20, 40),
                 children: [
-                  _challengeHeader(),
-                  const SizedBox(height: 18),
-                  _actionCard(),
-                  const SizedBox(height: 22),
+                  if (hasContest) ...[
+                    _challengeHeader(),
+                    const SizedBox(height: 18),
+                    _actionCard(),
+                    const SizedBox(height: 22),
+                  ] else ...[
+                    _noContestCard(),
+                    const SizedBox(height: 22),
+                  ],
                   _rulesCard(),
                   if (_history.isNotEmpty) ...[
                     const SizedBox(height: 24),
@@ -100,6 +108,36 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                 ],
               ),
             ),
+    );
+  }
+
+  Widget _noContestCard() {
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.slate200),
+      ),
+      child: Column(
+        children: [
+          const Icon(Icons.event_busy_rounded,
+              color: AppColors.slate500, size: 38),
+          const SizedBox(height: 10),
+          Text('No contest scheduled',
+              style: GoogleFonts.fraunces(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navy)),
+          const SizedBox(height: 6),
+          Text(
+            'A contest will appear here only after an admin creates it.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(
+                fontSize: 13, height: 1.4, color: AppColors.slate500),
+          ),
+        ],
+      ),
     );
   }
 

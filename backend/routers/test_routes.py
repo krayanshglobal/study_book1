@@ -69,9 +69,11 @@ def _parse_scheduled(test: dict) -> tuple:
 
     date_str = test.get("start_date") or test.get("scheduled_date")
     start_dt = datetime.fromisoformat(f"{date_str}T{test.get('start_time', '20:00')}:00+05:30")
-    end_date = test.get("end_date") or date_str
-    end_time = test.get("end_time") or "21:00"
-    end_dt = datetime.fromisoformat(f"{end_date}T{end_time}:00+05:30")
+    if test.get("end_time"):
+        end_date = test.get("end_date") or date_str
+        end_dt = datetime.fromisoformat(f"{end_date}T{test['end_time']}:00+05:30")
+    else:
+        end_dt = start_dt + timedelta(minutes=int(test.get("duration_minutes") or 60))
     return start_dt, end_dt
 
 
@@ -113,15 +115,20 @@ def _normalise_and_validate_schedule(doc: dict, *, allow_past: bool = False) -> 
     if not allow_past and start_dt < datetime.now(timezone.utc):
         raise HTTPException(status_code=422, detail="Start date and time cannot be in the past")
 
-    doc["end_date"] = doc.get("end_date") or start_date
-    if not doc.get("end_time"):
-        raise HTTPException(status_code=422, detail="End time is required for final tests")
-    try:
-        end_dt = datetime.fromisoformat(
-            f"{doc['end_date']}T{doc['end_time']}:00+05:30"
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="Invalid end date or time") from exc
+    if doc.get("end_time"):
+        doc["end_date"] = doc.get("end_date") or start_date
+        try:
+            end_dt = datetime.fromisoformat(
+                f"{doc['end_date']}T{doc['end_time']}:00+05:30"
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Invalid end date or time") from exc
+    else:
+        # An explicit end window is optional. By default the test closes after
+        # its configured duration, including when that crosses midnight.
+        end_dt = start_dt + timedelta(minutes=int(doc["duration_minutes"]))
+        doc["end_date"] = end_dt.date().isoformat()
+        doc["end_time"] = end_dt.strftime("%H:%M")
     if end_dt <= start_dt:
         raise HTTPException(status_code=422, detail="End date and time must be after start date and time")
     return doc

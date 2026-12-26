@@ -77,10 +77,9 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
     final descCtrl = TextEditingController();
     final startDateCtrl = TextEditingController(
         text: DateTime.now().toIso8601String().substring(0, 10));
-    final endDateCtrl = TextEditingController(
-        text: DateTime.now().toIso8601String().substring(0, 10));
+    final endDateCtrl = TextEditingController();
     final startTimeCtrl = TextEditingController(text: '20:00');
-    final endTimeCtrl = TextEditingController(text: '21:00');
+    final endTimeCtrl = TextEditingController();
     final durationCtrl = TextEditingController(text: '60');
     String classLevel = '10';
     String testType = 'practice';
@@ -146,12 +145,12 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                   TextField(
                       controller: endDateCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'End Date (YYYY-MM-DD)')),
+                          labelText: 'End Date (optional)')),
                   const SizedBox(height: 8),
                   TextField(
                       controller: endTimeCtrl,
-                      decoration:
-                          const InputDecoration(labelText: 'End Time (IST)')),
+                      decoration: const InputDecoration(
+                          labelText: 'End Time (optional, IST)')),
                 ],
                 const SizedBox(height: 8),
                 Text(
@@ -192,11 +191,8 @@ class _ManageTestsScreenState extends ConsumerState<ManageTestsScreen> {
                   return;
                 }
                 if (startDateCtrl.text.trim().isEmpty ||
-                    startTimeCtrl.text.trim().isEmpty ||
-                    endDateCtrl.text.trim().isEmpty ||
-                    endTimeCtrl.text.trim().isEmpty) {
-                  showToast(
-                      context, 'Tests require start and end dates and times',
+                    startTimeCtrl.text.trim().isEmpty) {
+                  showToast(context, 'Tests require a start date and time',
                       isError: true);
                   return;
                 }

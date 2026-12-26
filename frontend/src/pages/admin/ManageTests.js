@@ -132,14 +132,6 @@ export default function ManageTests() {
     }
   }, []);
 
-  const toggleCurrentPoll = async (poll) => {
-    try {
-      await api.put(`/api/admin/consistency-league/challenges/${poll._id}`, { is_active: !poll.is_active });
-      toast.success(!poll.is_active ? "Consistency League activated" : "Consistency League deactivated");
-      loadDedicationPolls();
-    } catch (err) { toast.error(formatApiError(err)); }
-  };
-
   const evaluateDedication = async () => {
     try {
       const response = await api.post("/api/admin/consistency-league/evaluate");
@@ -186,6 +178,24 @@ export default function ManageTests() {
       toast.success("Challenge deleted");
       if (participantsPoll?._id === poll._id) setParticipantsPoll(null);
       setDedicationPolls((items) => items.filter((item) => item._id !== poll._id));
+      await loadDedicationPolls();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+
+  const closePoll = async (poll) => {
+    if (!window.confirm(`Close ${poll.title || "this contest"}? Daily streak tracking will stop for its participants.`)) return;
+    try {
+      await api.post(`/api/admin/consistency-league/challenges/${poll._id}/close`);
+      toast.success("Contest closed");
+      await loadDedicationPolls();
+    } catch (err) { toast.error(formatApiError(err)); }
+  };
+
+  const reopenPoll = async (poll) => {
+    if (!window.confirm(`Reopen ${poll.title || "this contest"}? Active students will resume daily streak tracking.`)) return;
+    try {
+      await api.post(`/api/admin/consistency-league/challenges/${poll._id}/reopen`);
+      toast.success("Contest reopened");
       await loadDedicationPolls();
     } catch (err) { toast.error(formatApiError(err)); }
   };
@@ -907,7 +917,7 @@ export default function ManageTests() {
       <Card className="mt-6 rounded-2xl border-purple-200 bg-gradient-to-r from-amber-50 via-purple-50 to-blue-50 p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7C3AED]">Last participant standing</div>
+            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7C3AED]">Daily streak contest</div>
             <h2 className="mt-1 font-serif text-2xl font-semibold text-[#0F1B4C]">Consistency League</h2>
             <p className="mt-1 text-sm text-[#64748B]">Manage challenges, participants, attendance, streaks and completion.</p>
           </div>
@@ -940,7 +950,8 @@ export default function ManageTests() {
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" className="rounded-full" onClick={() => openParticipants(poll)}>Participants</Button>
                   <Button size="sm" variant="outline" className="rounded-full" onClick={() => setPollEdit({ ...poll, class_levels: [...(poll.class_levels || [])] })}><Pencil size={13} className="mr-1" /> Edit</Button>
-                  <Button size="sm" variant="outline" className="rounded-full" onClick={() => toggleCurrentPoll(poll)}>{poll.is_active ? "Deactivate" : "Activate"}</Button>
+                  {poll.phase === "running" && <Button size="sm" className="rounded-full bg-violet-600 hover:bg-violet-700" onClick={() => closePoll(poll)}>Close Contest</Button>}
+                  {poll.phase === "completed" && <Button size="sm" variant="outline" className="rounded-full border-violet-300 text-violet-700" onClick={() => reopenPoll(poll)}><RefreshCw size={13} className="mr-1" /> Reopen Contest</Button>}
                   <Button size="sm" variant="ghost" className="rounded-full text-red-600" onClick={() => deletePoll(poll)}><Trash2 size={13} className="mr-1" /> Delete</Button>
                 </div>
               </div>

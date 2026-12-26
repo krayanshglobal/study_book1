@@ -213,7 +213,7 @@ class SubmitTestInput(BaseModel):
 class DedicationPollCreate(BaseModel):
     month_key: Optional[str] = None  # legacy input; ignored for new contests
     title: str = "Consistency League"
-    description: str = "Keep your normal daily activity streak alive. Last participant standing wins."
+    description: str = "Keep your normal daily activity streak alive until the admin closes the contest."
     class_levels: List[Literal["8", "9", "10"]] = Field(
         default_factory=lambda: ["8", "9", "10"]
     )

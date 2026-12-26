@@ -254,26 +254,8 @@ async def evaluate_participation(db, participation: dict, user: dict, now: Optio
 
 
 async def finalize_contest_if_ready(db, poll: Optional[dict], now: Optional[datetime] = None) -> Optional[dict]:
-    if not poll or contest_phase(poll, now) != "running":
-        return poll
-    poll_id = str(poll["_id"])
-    total = await db.dedication_participations.count_documents({"poll_id": poll_id})
-    active = [item async for item in db.dedication_participations.find(
-        {"poll_id": poll_id, "status": STATUS_ACTIVE}
-    )]
-    if total == 0 or len(active) > 1:
-        return poll
-    completed_at = (now or utc_now()).astimezone(timezone.utc).isoformat()
-    update = {"lifecycle_state": "completed", "completed_at": completed_at, "updated_at": completed_at}
-    if active:
-        winner = active[0]
-        update["winner_user_id"] = str(winner.get("user_id") or "")
-        await db.dedication_participations.update_one(
-            {"_id": winner["_id"], "status": STATUS_ACTIVE},
-            {"$set": {"status": STATUS_COMPLETED, "won_at": completed_at, "updated_at": completed_at}},
-        )
-    await db.dedication_polls.update_one({"_id": poll["_id"]}, {"$set": update})
-    return await db.dedication_polls.find_one({"_id": poll["_id"]})
+    """Compatibility no-op: only an administrator may close a contest."""
+    return poll
 
 
 async def evaluate_user_participations(db, user: dict, now: Optional[datetime] = None) -> Optional[dict]:
@@ -283,13 +265,11 @@ async def evaluate_user_participations(db, user: dict, now: Optional[datetime] =
     if not active:
         return None
     result = await evaluate_participation(db, active, user, now=now)
-    await finalize_contest_if_ready(db, await _participation_poll(db, result), now=now)
     return await db.dedication_participations.find_one({"_id": result["_id"]})
 
 
 async def evaluate_all_active_participations(db, now: Optional[datetime] = None) -> int:
     processed = 0
-    poll_ids: set[str] = set()
     async for participation in db.dedication_participations.find({"status": STATUS_ACTIVE}):
         raw_id = str(participation.get("user_id") or "")
         user = await db.users.find_one(
@@ -298,12 +278,7 @@ async def evaluate_all_active_participations(db, now: Optional[datetime] = None)
         if not user:
             continue
         await evaluate_participation(db, participation, user, now=now)
-        poll_ids.add(str(participation.get("poll_id") or ""))
         processed += 1
-    for poll_id in poll_ids:
-        if ObjectId.is_valid(poll_id):
-            poll = await db.dedication_polls.find_one({"_id": ObjectId(poll_id)})
-            await finalize_contest_if_ready(db, poll, now=now)
     return processed
 
 

@@ -7,7 +7,6 @@ from bson import ObjectId
 
 from dedication_service import (
     STATUS_ACTIVE,
-    STATUS_COMPLETED,
     STATUS_DISQUALIFIED,
     contest_phase,
     contest_start,
@@ -182,15 +181,15 @@ class TestConsistencyContestLifecycle(IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], STATUS_DISQUALIFIED)
         self.assertEqual(result["failed_date"], "2026-01-05")
 
-    async def test_last_active_participant_wins(self):
+    async def test_single_active_participant_continues_until_admin_closes(self):
         poll = _poll()
         winner = _participant(poll, "winner")
         eliminated = {**_participant(poll, "out"), "status": STATUS_DISQUALIFIED}
         db = _Database(polls=[poll], participations=[winner, eliminated])
-        completed = await finalize_contest_if_ready(
+        unchanged = await finalize_contest_if_ready(
             db, poll, now=datetime(2026, 1, 6, 6, tzinfo=timezone.utc)
         )
         saved = await db.dedication_participations.find_one({"_id": winner["_id"]})
-        self.assertEqual(saved["status"], STATUS_COMPLETED)
-        self.assertEqual(completed["winner_user_id"], "winner")
-        self.assertEqual(completed["lifecycle_state"], "completed")
+        self.assertEqual(saved["status"], STATUS_ACTIVE)
+        self.assertNotIn("completed_at", unchanged)
+        self.assertNotIn("lifecycle_state", unchanged)

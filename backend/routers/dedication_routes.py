@@ -379,6 +379,87 @@ async def admin_update_contest(poll_id: str, body: DedicationPollUpdate, _=Depen
     return public_document(await db.dedication_polls.find_one({"_id": existing["_id"]}))
 
 
+@router.post("/api/admin/consistency-league/challenges/{poll_id}/close")
+async def admin_close_contest(
+    poll_id: str,
+    admin=Depends(require_role("admin", "superadmin")),
+):
+    """Close a running contest only when an administrator requests it."""
+    from server import db
+    if not ObjectId.is_valid(poll_id):
+        raise HTTPException(status_code=400, detail="Invalid contest ID")
+    poll = await db.dedication_polls.find_one({"_id": ObjectId(poll_id)})
+    if not poll:
+        raise HTTPException(status_code=404, detail="Contest not found")
+    if contest_phase(poll) != "running":
+        raise HTTPException(status_code=409, detail="Only a running contest can be closed")
+    await evaluate_all_active_participations(db)
+    completed_at = utc_now().isoformat()
+    await db.dedication_participations.update_many(
+        {"poll_id": poll_id, "status": STATUS_ACTIVE},
+        {"$set": {
+            "status": STATUS_COMPLETED,
+            "completed_at": completed_at,
+            "updated_at": completed_at,
+        }},
+    )
+    await db.dedication_polls.update_one(
+        {"_id": poll["_id"]},
+        {
+            "$set": {
+                "lifecycle_state": "completed",
+                "completed_at": completed_at,
+                "completion_reason": "closed_by_admin",
+                "closed_by": str(admin["_id"]),
+                "updated_at": completed_at,
+            },
+            "$unset": {"winner_user_id": ""},
+        },
+    )
+    return public_document(await db.dedication_polls.find_one({"_id": poll["_id"]}))
+
+
+@router.post("/api/admin/consistency-league/challenges/{poll_id}/reopen")
+async def admin_reopen_contest(
+    poll_id: str,
+    _=Depends(require_role("admin", "superadmin")),
+):
+    """Restore a completed contest, including records auto-completed by old code."""
+    from server import db
+    if not ObjectId.is_valid(poll_id):
+        raise HTTPException(status_code=400, detail="Invalid contest ID")
+    poll = await db.dedication_polls.find_one({"_id": ObjectId(poll_id)})
+    if not poll:
+        raise HTTPException(status_code=404, detail="Contest not found")
+    if contest_phase(poll) != "completed":
+        raise HTTPException(status_code=409, detail="Only a completed contest can be reopened")
+    reopened_at = utc_now().isoformat()
+    await db.dedication_participations.update_many(
+        {"poll_id": poll_id, "status": STATUS_COMPLETED},
+        {
+            "$set": {"status": STATUS_ACTIVE, "updated_at": reopened_at},
+            "$unset": {"won_at": "", "completed_at": ""},
+        },
+    )
+    await db.dedication_polls.update_one(
+        {"_id": poll["_id"]},
+        {
+            "$set": {
+                "lifecycle_state": "running",
+                "is_active": True,
+                "updated_at": reopened_at,
+            },
+            "$unset": {
+                "completed_at": "",
+                "completion_reason": "",
+                "closed_by": "",
+                "winner_user_id": "",
+            },
+        },
+    )
+    return public_document(await db.dedication_polls.find_one({"_id": poll["_id"]}))
+
+
 @router.delete("/api/admin/consistency-league/challenges/{poll_id}")
 async def admin_delete_contest(poll_id: str, _=Depends(require_role("admin", "superadmin"))):
     from server import db
@@ -415,7 +496,7 @@ async def admin_list_participants(poll_id: str, status: str | None = Query(None)
         if needle and needle not in haystack:
             continue
         serialized = public_document(participant)
-        serialized["status_label"] = {STATUS_ACTIVE: "In Contest", STATUS_DISQUALIFIED: "Streak Broken", STATUS_COMPLETED: "Winner"}.get(participant.get("status"), participant.get("status"))
+        serialized["status_label"] = {STATUS_ACTIVE: "In Contest", STATUS_DISQUALIFIED: "Streak Broken", STATUS_COMPLETED: "Completed"}.get(participant.get("status"), participant.get("status"))
         serialized["student"] = public_document(student) if student else None
         serialized["daily_history"] = [public_document(record) async for record in db.dedication_daily_records.find({"participation_id": str(participant["_id"])}).sort("date", -1)]
         items.append(serialized)

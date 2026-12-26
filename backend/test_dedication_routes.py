@@ -1,5 +1,5 @@
 """Contest banner visibility regression tests."""
-from routers.dedication_routes import _banner
+from routers.dedication_routes import _banner, _maintaining_percentage
 
 
 def test_no_banner_exists_without_admin_created_contest():
@@ -24,3 +24,9 @@ def test_coming_soon_requires_an_upcoming_contest():
     assert banner is not None
     assert banner["state"] in {"registration_open", "coming_soon"}
     assert banner["upcoming"]["label"] == "COMING SOON"
+
+
+def test_maintaining_percentage_uses_all_joined_students():
+    assert _maintaining_percentage(100, 35) == 35.0
+    assert _maintaining_percentage(3, 2) == 66.7
+    assert _maintaining_percentage(0, 0) == 0.0

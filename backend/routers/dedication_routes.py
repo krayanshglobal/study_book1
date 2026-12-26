@@ -64,6 +64,12 @@ def _contest_label(poll: dict | None) -> str:
     return str(poll.get("title") or "Consistency League")
 
 
+def _maintaining_percentage(total: int, active: int) -> float:
+    if total <= 0:
+        return 0.0
+    return round((active / total) * 100, 1)
+
+
 async def _all_polls(db) -> list[dict]:
     return [item async for item in db.dedication_polls.find({})]
 
@@ -92,8 +98,14 @@ def _upcoming_payload(poll: dict | None) -> dict | None:
     }
 
 
-def _banner(poll: dict | None, participation: dict | None, upcoming: dict | None) -> dict | None:
+def _banner(
+    poll: dict | None,
+    participation: dict | None,
+    upcoming: dict | None,
+    contest_stats: dict | None = None,
+) -> dict | None:
     upcoming_payload = _upcoming_payload(upcoming)
+    maintaining_percentage = float((contest_stats or {}).get("maintaining_percentage") or 0)
     if poll and participation:
         status = participation.get("status")
         if status == STATUS_ACTIVE:
@@ -105,6 +117,7 @@ def _banner(poll: dict | None, participation: dict | None, upcoming: dict | None
                 "title": _contest_label(poll),
                 "message": f"Your {streak}-day streak is active. Keep doing your normal daily activity.",
                 "streak_days": streak,
+                "maintaining_percentage": maintaining_percentage,
                 "button_label": "View Contest",
                 "button_enabled": True,
                 "upcoming": upcoming_payload,
@@ -117,6 +130,7 @@ def _banner(poll: dict | None, participation: dict | None, upcoming: dict | None
                 "title": _contest_label(poll),
                 "message": "Your streak was broken. Keep using normal tests and wait for the next contest.",
                 "streak_days": 0,
+                "maintaining_percentage": maintaining_percentage,
                 "button_label": "View Contest",
                 "button_enabled": True,
                 "upcoming": upcoming_payload,
@@ -129,6 +143,7 @@ def _banner(poll: dict | None, participation: dict | None, upcoming: dict | None
                 "title": _contest_label(poll),
                 "message": "Congratulations! You were the last participant with an active streak.",
                 "streak_days": int(participation.get("consecutive_participation_days") or 0),
+                "maintaining_percentage": maintaining_percentage,
                 "button_label": "View Contest",
                 "button_enabled": True,
                 "upcoming": upcoming_payload,
@@ -141,6 +156,7 @@ def _banner(poll: dict | None, participation: dict | None, upcoming: dict | None
             "title": _contest_label(poll),
             "message": "This contest has started. You must wait for the next contest to join.",
             "streak_days": 0,
+            "maintaining_percentage": maintaining_percentage,
             "button_label": "View Contest",
             "button_enabled": True,
             "upcoming": upcoming_payload,
@@ -172,7 +188,18 @@ async def consistency_status(user=Depends(get_current_user)):
     current, upcoming = await _current_and_next(db)
     participation = None
     display_poll = current
+    contest_stats = None
     if current:
+        poll_id = str(current["_id"])
+        total = await db.dedication_participations.count_documents({"poll_id": poll_id})
+        active = await db.dedication_participations.count_documents({
+            "poll_id": poll_id, "status": STATUS_ACTIVE
+        })
+        contest_stats = {
+            "total": total,
+            "active": active,
+            "maintaining_percentage": _maintaining_percentage(total, active),
+        }
         participation = await db.dedication_participations.find_one({
             "user_id": str(user["_id"]), "poll_id": str(current["_id"])
         })
@@ -190,7 +217,8 @@ async def consistency_status(user=Depends(get_current_user)):
         "registration_open": bool(upcoming and is_registration_open(poll=upcoming)),
         "registration_message": _registration_message(upcoming) if upcoming else "No next contest scheduled.",
         "participation": public_document(participation),
-        "banner": _banner(display_poll, participation, upcoming),
+        "contest_stats": contest_stats,
+        "banner": _banner(display_poll, participation, upcoming, contest_stats),
     }
 
 
@@ -259,9 +287,12 @@ async def admin_list_contests(_=Depends(require_role("admin", "superadmin"))):
         poll_id = str(item["_id"])
         serialized["phase"] = contest_phase(item)
         serialized["starts_at"] = contest_start(item).isoformat()
+        total = await db.dedication_participations.count_documents({"poll_id": poll_id})
+        active = await db.dedication_participations.count_documents({"poll_id": poll_id, "status": STATUS_ACTIVE})
         serialized["participant_counts"] = {
-            "total": await db.dedication_participations.count_documents({"poll_id": poll_id}),
-            "active": await db.dedication_participations.count_documents({"poll_id": poll_id, "status": STATUS_ACTIVE}),
+            "total": total,
+            "active": active,
+            "maintaining_percentage": _maintaining_percentage(total, active),
             "winner": await db.dedication_participations.count_documents({"poll_id": poll_id, "status": STATUS_COMPLETED}),
             "streak_broken": await db.dedication_participations.count_documents({"poll_id": poll_id, "status": STATUS_DISQUALIFIED}),
         }

@@ -222,6 +222,11 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
             const SizedBox(height: 16),
             _metric('CURRENT STREAK', _streakLabel(banner['streak_days'])),
           ],
+          if (banner['maintaining_percentage'] != null) ...[
+            const SizedBox(height: 16),
+            _metric('STUDENTS MAINTAINING STREAK',
+                '${banner['maintaining_percentage']}%'),
+          ],
           if (upcoming != null) ...[
             const SizedBox(height: 16),
             Container(

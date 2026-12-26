@@ -934,7 +934,7 @@ export default function ManageTests() {
                 <div className="mt-3 grid grid-cols-4 gap-2 text-center text-xs">
                   <div className="rounded-lg bg-slate-50 p-2"><div className="font-bold text-[#0F1B4C]">{poll.participant_counts?.total || 0}</div><div className="text-[#64748B]">Total</div></div>
                   <div className="rounded-lg bg-blue-50 p-2"><div className="font-bold text-blue-700">{poll.participant_counts?.active || 0}</div><div className="text-[#64748B]">Active</div></div>
-                  <div className="rounded-lg bg-emerald-50 p-2"><div className="font-bold text-emerald-700">{poll.participant_counts?.winner || 0}</div><div className="text-[#64748B]">Winner</div></div>
+                  <div className="rounded-lg bg-emerald-50 p-2"><div className="font-bold text-emerald-700">{poll.participant_counts?.maintaining_percentage || 0}%</div><div className="text-[#64748B]">Maintaining</div></div>
                   <div className="rounded-lg bg-amber-50 p-2"><div className="font-bold text-amber-700">{poll.participant_counts?.streak_broken || 0}</div><div className="text-[#64748B]">Broken</div></div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">

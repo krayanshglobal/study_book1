@@ -1661,6 +1661,12 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
                 label: 'CURRENT STREAK',
                 value: '${data['streak_days'] ?? 0}-day streak'),
           ],
+          if (data['maintaining_percentage'] != null) ...[
+            const SizedBox(height: 13),
+            _ConsistencyMetric(
+                label: 'STUDENTS MAINTAINING STREAK',
+                value: '${data['maintaining_percentage']}%'),
+          ],
           if (upcoming != null) ...[
             const SizedBox(height: 13),
             Container(

@@ -68,10 +68,18 @@ def registration_window(poll: Optional[dict], now: Optional[datetime] = None) ->
 
 
 def contest_start(poll: dict, now: Optional[datetime] = None) -> datetime:
-    fallback = poll.get("registration_end_date") or ist_now(now).date().isoformat()
+    # Contests created by the previous league flow have no explicit contest
+    # start. They are already-running contests, so use their registration start
+    # for streak evaluation instead of turning the registration *end* into a
+    # made-up future contest date.
+    fallback = (
+        poll.get("registration_start_date")
+        or (f"{poll.get('month_key')}-01" if poll.get("month_key") and len(str(poll.get("month_key"))) == 7 else None)
+        or ist_now(now).date().isoformat()
+    )
     return _parse_local(
         poll.get("contest_start_date") or fallback,
-        poll.get("contest_start_time") or "23:59",
+        poll.get("contest_start_time") or "00:00",
         "contest start",
     )
 
@@ -81,6 +89,11 @@ def contest_phase(poll: Optional[dict], now: Optional[datetime] = None) -> str:
         return "inactive"
     if poll.get("lifecycle_state") == "completed" or poll.get("completed_at"):
         return "completed"
+    # An explicit start date is required for a record to be a future contest.
+    # Legacy records without it are the existing ongoing contest, not a newly
+    # scheduled contest and must never produce a COMING SOON banner.
+    if not poll.get("contest_start_date"):
+        return "running"
     return "upcoming" if ist_now(now) < contest_start(poll, now) else "running"
 
 

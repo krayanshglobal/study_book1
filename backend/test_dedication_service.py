@@ -10,6 +10,7 @@ from dedication_service import (
     STATUS_COMPLETED,
     STATUS_DISQUALIFIED,
     contest_phase,
+    contest_start,
     evaluate_all_active_participations,
     evaluate_participation,
     finalize_contest_if_ready,
@@ -120,6 +121,23 @@ def _participant(poll, user="student-1"):
 
 
 class TestConsistencyContestLifecycle(IsolatedAsyncioTestCase):
+    def test_legacy_contest_without_explicit_start_is_running(self):
+        poll = {
+            "_id": ObjectId(),
+            "title": "Existing Contest",
+            "is_active": True,
+            "month_key": "2026-12",
+            "registration_start_date": "2026-12-23",
+            "registration_start_time": "00:00",
+            "registration_end_date": "2026-12-31",
+            "registration_end_time": "23:59",
+        }
+
+        now = datetime(2026, 12, 26, 12, tzinfo=timezone.utc)
+
+        self.assertEqual(contest_phase(poll, now), "running")
+        self.assertEqual(contest_start(poll, now).date().isoformat(), "2026-12-23")
+
     def test_registration_closes_when_contest_starts(self):
         poll = _poll()
         self.assertTrue(is_registration_open(datetime(2026, 1, 4, 10, tzinfo=timezone.utc), poll))

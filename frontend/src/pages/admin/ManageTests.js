@@ -920,14 +920,14 @@ export default function ManageTests() {
           </div>
         </div>
         <div className="mt-3 text-xs text-[#64748B]">
-          {pollsLoading ? "Loading contests…" : dedicationPolls[0] ? `${dedicationPolls[0].phase || "upcoming"} · starts ${dedicationPolls[0].contest_start_date} ${dedicationPolls[0].contest_start_time || "00:00"} IST · registration ${dedicationPolls[0].registration_start_date} ${dedicationPolls[0].registration_start_time || "00:00"} to ${dedicationPolls[0].registration_end_date} ${dedicationPolls[0].registration_end_time || "23:59"} IST` : "No contest found."}
+          {pollsLoading ? "Loading contests…" : dedicationPolls[0] ? `${dedicationPolls[0].phase || "running"} · ${dedicationPolls[0].contest_start_date ? `starts ${dedicationPolls[0].contest_start_date} ${dedicationPolls[0].contest_start_time || "00:00"} IST` : "legacy ongoing contest"} · registration ${dedicationPolls[0].registration_start_date} ${dedicationPolls[0].registration_start_time || "00:00"} to ${dedicationPolls[0].registration_end_date} ${dedicationPolls[0].registration_end_time || "23:59"} IST` : "No contest found."}
         </div>
         {dedicationPolls.length > 0 && (
           <div className="mt-4 grid gap-3 lg:grid-cols-2">
             {dedicationPolls.slice(0, 6).map((poll) => (
               <div key={poll._id} className="rounded-xl border border-purple-100 bg-white p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
-                  <div><div className="font-semibold text-[#0F1B4C]">{poll.title || "Consistency League"}</div><div className="mt-1 text-xs text-[#64748B]">Starts {poll.contest_start_date} {poll.contest_start_time || "00:00"} IST · Classes {(poll.class_levels || []).join(", ")}</div></div>
+                  <div><div className="font-semibold text-[#0F1B4C]">{poll.title || "Consistency League"}</div><div className="mt-1 text-xs text-[#64748B]">{poll.contest_start_date ? `Starts ${poll.contest_start_date} ${poll.contest_start_time || "00:00"} IST` : "Ongoing legacy contest"} · Classes {(poll.class_levels || []).join(", ")}</div></div>
                   <Badge className={poll.phase === "running" ? "bg-emerald-600" : poll.phase === "completed" ? "bg-violet-600" : "bg-amber-500"}>{(poll.phase || "upcoming").toUpperCase()}</Badge>
                 </div>
                 <p className="mt-2 line-clamp-2 text-xs text-[#64748B]">{poll.description}</p>

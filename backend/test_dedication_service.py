@@ -216,3 +216,19 @@ class TestConsistencyContestLifecycle(IsolatedAsyncioTestCase):
         self.assertEqual(saved["status"], STATUS_ACTIVE)
         self.assertNotIn("completed_at", unchanged)
         self.assertNotIn("lifecycle_state", unchanged)
+
+    async def test_zero_active_participants_does_not_close_contest(self):
+        poll = _poll()
+        eliminated = {
+            **_participant(poll, "out"),
+            "status": STATUS_DISQUALIFIED,
+        }
+        db = _Database(polls=[poll], participations=[eliminated])
+
+        unchanged = await finalize_contest_if_ready(
+            db, poll, now=datetime(2026, 1, 6, 6, tzinfo=timezone.utc)
+        )
+
+        self.assertEqual(contest_phase(unchanged, datetime(2026, 1, 6, 6, tzinfo=timezone.utc)), "running")
+        self.assertNotIn("completed_at", unchanged)
+        self.assertNotIn("lifecycle_state", unchanged)

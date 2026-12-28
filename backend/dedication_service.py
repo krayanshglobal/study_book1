@@ -17,7 +17,7 @@ IST = ZoneInfo("Asia/Kolkata")
 DEDICATION_TYPES = ("dedication", "mock")  # legacy test values only
 STATUS_ACTIVE = "active"
 STATUS_DISQUALIFIED = "disqualified"
-STATUS_COMPLETED = "completed"  # winner
+STATUS_COMPLETED = "completed"  # contest closed by an administrator
 REASON_PARTICIPATION_BROKEN = "participation_broken"
 REASON_SCORE_BELOW_50 = "score_below_50"
 
@@ -281,7 +281,7 @@ async def evaluate_participation(db, participation: dict, user: dict, now: Optio
 
 
 async def finalize_contest_if_ready(db, poll: Optional[dict], now: Optional[datetime] = None) -> Optional[dict]:
-    """Compatibility no-op: only an administrator may close a contest."""
+    """Never auto-close: streak recording continues until an admin closes it."""
     return poll
 
 

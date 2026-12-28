@@ -103,7 +103,7 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
     });
   }
 
-  Future<void> _submit({bool auto = false}) async {
+  Future<void> _submit({bool auto = false, bool quit = false}) async {
     if (_submitting) return;
     setState(() => _submitting = true);
     try {
@@ -121,9 +121,11 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
       if (!mounted) return;
       showToast(
         context,
-        auto
-            ? 'Time up — submitted.'
-            : 'Submitted. Score ${r.data['score']}/${r.data['total_marks']}',
+        quit
+            ? 'Test submitted. This attempt is now complete.'
+            : auto
+                ? 'Time up — submitted.'
+                : 'Submitted. Score ${r.data['score']}/${r.data['total_marks']}',
       );
       ref.read(completedTestIdsProvider.notifier).update(
             (completed) => {...completed, widget.testId},
@@ -179,7 +181,7 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
           ),
         ),
         content: Text(
-          'Are you sure you want to exit the test? Unsubmitted answers will be lost.',
+          'Your current answers will be submitted and you cannot attempt this test again.',
           style: GoogleFonts.inter(fontSize: 14, color: AppColors.slate700),
         ),
         actions: [
@@ -190,7 +192,7 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Quit Test'),
+            child: const Text('Submit & Quit'),
           ),
         ],
       ),
@@ -199,11 +201,7 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
     _exitDialogOpen = false;
     if (confirm != true || !mounted) return;
 
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go('/tests');
-    }
+    await _submit(quit: true);
   }
 
   @override

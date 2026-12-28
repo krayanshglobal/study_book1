@@ -20,17 +20,6 @@ String _formatPointValue(num points) => points % 1 == 0
     ? points.toInt().toString()
     : points.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
 
-// ─── countdown helpers ────────────────────────────────────────────────────────
-String _fmtCountdown(Duration d) {
-  if (d.isNegative || d.inSeconds <= 0) return 'starts now';
-  final days = d.inDays;
-  final hours = d.inHours % 24;
-  final mins = d.inMinutes % 60;
-  if (days > 0) return 'in ${days}d ${hours}h';
-  if (hours > 0) return 'in ${hours}h ${mins}m';
-  return 'in ${mins}m';
-}
-
 String _fmtPromoCountdown(Duration d) {
   if (d.isNegative || d.inSeconds <= 0) return 'Expired';
   final h = d.inHours;
@@ -249,19 +238,11 @@ class _State extends ConsumerState<StudentDashboardScreen> {
         soonestEnd = end;
       }
     }
-    final msToEnd =
-        soonestEnd != null ? soonestEnd.difference(now) : Duration.zero;
-    final msToStart =
-        soonestStart != null ? soonestStart.difference(now) : Duration.zero;
     final isLive = soonest != null &&
         soonestStart != null &&
         soonestEnd != null &&
         !now.isBefore(soonestStart) &&
         !now.isAfter(soonestEnd);
-    final showReminder = soonest != null &&
-        !msToStart.isNegative &&
-        msToStart < const Duration(hours: 24);
-
     final currentPromo = _promos.isNotEmpty ? _promos[_activePromoIndex] : null;
 
     final referralCode = _refs?['referral_code'] as String? ?? '';
@@ -317,42 +298,19 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                     // else can enter through the permanent View card on Tests.
                     if (_dedication?['current_contest'] is Map &&
                         _dedication?['participation'] is Map &&
-                        _dedication?['banner'] is Map) ...[
+                        _dedication?['banner'] is Map &&
+                        _dedication?['banner']['state'] == 'active') ...[
                       _ConsistencyLeagueBanner(
                         data: Map<String, dynamic>.from(
                             _dedication!['banner'] as Map),
-                        onTap: () => context.push('/consistency-league'),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-
-                    // ── Live / Reminder banner ─────────────────────────────
-                    if (showReminder || isLive) ...[
-                      _TestReminderBanner(
                         soonest: soonest,
+                        soonestStart: soonestStart,
                         isLive: isLive,
-                        msToEnd: msToEnd,
-                        msToStart: msToStart,
-                        onTap: () => context
-                            .push(!isPremium && soonest?['test_type'] == 'final'
-                                ? '/pricing'
-                                : isLive
-                                    ? '/tests/${soonest?['_id']}/live'
-                                    : '/tests'),
+                        onTap: () => context.push('/consistency-league'),
+                        onTestsTap: () => context.go('/tests'),
                       ),
                       const SizedBox(height: 16),
                     ],
-
-                    // ── 4. Test Schedule ──────────────────────────────────
-                    _TestScheduleCard(
-                      soonest: soonest,
-                      soonestStart: soonestStart,
-                      // Tests is a different stateful-shell branch. Use `go`
-                      // so the bottom navigation switches to the Tests tab
-                      // instead of stacking it over the current tab.
-                      onViewSchedule: () => context.go('/tests'),
-                    ),
-                    const SizedBox(height: 16),
 
                     // ── 4b. Daily Practice Card ───────────────────────────
                     _DailyPracticeCard(
@@ -1510,9 +1468,20 @@ class _OffersEmptyCard extends StatelessWidget {
 
 class _ConsistencyLeagueBanner extends StatelessWidget {
   final Map<String, dynamic> data;
+  final Map? soonest;
+  final DateTime? soonestStart;
+  final bool isLive;
   final VoidCallback onTap;
+  final VoidCallback onTestsTap;
 
-  const _ConsistencyLeagueBanner({required this.data, required this.onTap});
+  const _ConsistencyLeagueBanner({
+    required this.data,
+    required this.soonest,
+    required this.soonestStart,
+    required this.isLive,
+    required this.onTap,
+    required this.onTestsTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1520,13 +1489,10 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
     final enabled = data['button_enabled'] == true;
     final active = state == 'active' || state == 'completed';
     const challengeLabel = 'CONSISTENCY LEAGUE CONTEST';
-    final upcoming = data['upcoming'] is Map
-        ? Map<String, dynamic>.from(data['upcoming'] as Map)
-        : null;
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: active
@@ -1535,7 +1501,7 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
             color: const Color(0xFF4338CA).withAlpha(45),
@@ -1550,14 +1516,14 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: Colors.white.withAlpha(28),
                   borderRadius: BorderRadius.circular(13),
                 ),
                 child: const Icon(Icons.local_fire_department_rounded,
-                    color: Color(0xFFFBBF24), size: 25),
+                    color: Color(0xFFFBBF24), size: 22),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1573,7 +1539,7 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(data['title']?.toString() ?? 'Consistency League',
                         style: GoogleFonts.fraunces(
-                            fontSize: 19,
+                            fontSize: 16,
                             fontWeight: FontWeight.w700,
                             color: Colors.white)),
                   ],
@@ -1582,19 +1548,19 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
               if (active)
                 Text('${data['streak_days'] ?? 0}-day streak',
                     style: GoogleFonts.fraunces(
-                        fontSize: 23,
+                        fontSize: 17,
                         fontWeight: FontWeight.w700,
                         color: Colors.white)),
             ],
           ),
-          const SizedBox(height: 13),
+          const SizedBox(height: 8),
           Text(data['message']?.toString() ?? '',
               style: GoogleFonts.inter(
-                  fontSize: 13,
+                  fontSize: 11,
                   height: 1.35,
                   fontWeight: FontWeight.w500,
                   color: Colors.white.withAlpha(225))),
-          const SizedBox(height: 9),
+          const SizedBox(height: 7),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
             decoration: BoxDecoration(
@@ -1609,44 +1575,49 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
                         ? const Color(0xFF166534)
                         : const Color(0xFF991B1B))),
           ),
-          if (active) ...[
-            const SizedBox(height: 13),
+          const SizedBox(height: 9),
+          Row(children: [
             _ConsistencyMetric(
-                label: 'CURRENT STREAK',
-                value: '${data['streak_days'] ?? 0}-day streak'),
-          ],
-          if (data['maintaining_percentage'] != null) ...[
-            const SizedBox(height: 13),
+                label: 'YOUR STREAK',
+                value: '${data['streak_days'] ?? 0} days'),
+            const SizedBox(width: 24),
             _ConsistencyMetric(
-                label: 'STUDENTS MAINTAINING STREAK',
-                value: '${data['maintaining_percentage']}%'),
-          ],
-          if (upcoming != null) ...[
-            const SizedBox(height: 13),
-            Container(
+                label: 'STILL ACTIVE',
+                value: '${data['maintaining_percentage'] ?? 0}%'),
+          ]),
+          const SizedBox(height: 9),
+          InkWell(
+            onTap: onTestsTap,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                   color: Colors.white.withAlpha(28),
                   borderRadius: BorderRadius.circular(10)),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('COMING SOON',
-                        style: GoogleFonts.inter(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.3,
-                            color: const Color(0xFFFDE68A))),
-                    Text(
-                        upcoming['message']?.toString() ??
-                            'Next contest coming soon',
-                        style: GoogleFonts.inter(
-                            fontSize: 11, color: Colors.white)),
-                  ]),
+              child: Row(children: [
+                const Icon(Icons.event_note_rounded,
+                    size: 17, color: Color(0xFFFDE68A)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    soonest == null
+                        ? 'No scheduled test — open Tests'
+                        : '${isLive ? 'LIVE' : 'NEXT'}: ${soonest!['title'] ?? 'Scheduled Test'}${soonestStart == null ? '' : ' • ${_fmtDate(soonestStart!)} ${_fmtTime(soonestStart!)}'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white),
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded,
+                    size: 18, color: Colors.white),
+              ]),
             ),
-          ],
-          const SizedBox(height: 15),
+          ),
+          const SizedBox(height: 9),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
@@ -1657,7 +1628,7 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
                 foregroundColor: AppColors.navy,
                 disabledForegroundColor: Colors.white.withAlpha(180),
                 elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12)),
               ),
@@ -1694,142 +1665,6 @@ class _ConsistencyMetric extends StatelessWidget {
                   color: Colors.white)),
         ],
       );
-}
-
-class _TestScheduleCard extends StatelessWidget {
-  final Map? soonest;
-  final DateTime? soonestStart;
-  final VoidCallback onViewSchedule;
-
-  const _TestScheduleCard({
-    required this.soonest,
-    required this.soonestStart,
-    required this.onViewSchedule,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.slate200),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.navy.withAlpha(7),
-            blurRadius: 14,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          // Calendar icon area
-          Container(
-            width: 50,
-            height: 50,
-            decoration: BoxDecoration(
-              color: AppColors.blue.withAlpha(12),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(Icons.calendar_month_rounded,
-                color: AppColors.blue, size: 24),
-          ),
-          const SizedBox(width: 14),
-
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'TEST SCHEDULE',
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.5,
-                    color: AppColors.blue,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                soonest == null
-                    ? Text(
-                        'No upcoming tests',
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.slate500,
-                        ),
-                      )
-                    : Text(
-                        (soonest!['title'] as String?) ?? 'Upcoming Test',
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.navy,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                if (soonestStart != null) ...[
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.blue.withAlpha(12),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          _fmtDate(soonestStart!),
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.blue,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        _fmtTime(soonestStart!),
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          color: AppColors.slate500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-
-          // View Schedule button
-          GestureDetector(
-            onTap: onViewSchedule,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.navy,
-                borderRadius: BorderRadius.circular(99),
-              ),
-              child: Text(
-                'View',
-                style: GoogleFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2597,112 +2432,6 @@ class _GradientCTA extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 // Test reminder banner (live/upcoming)
 // ─────────────────────────────────────────────────────────────────────────────
-
-class _TestReminderBanner extends StatelessWidget {
-  final Map? soonest;
-  final bool isLive;
-  final Duration msToEnd;
-  final Duration msToStart;
-  final VoidCallback onTap;
-
-  const _TestReminderBanner({
-    required this.soonest,
-    required this.isLive,
-    required this.msToEnd,
-    required this.msToStart,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final Color bgColor =
-        isLive ? AppColors.violet.withAlpha(20) : AppColors.blue.withAlpha(10);
-    final Color borderColor =
-        isLive ? AppColors.violet.withAlpha(80) : AppColors.blue.withAlpha(50);
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderColor),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: isLive ? AppColors.violet : AppColors.blue,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              isLive
-                  ? Icons.radio_button_checked_rounded
-                  : Icons.notifications_active_rounded,
-              color: Colors.white,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isLive ? 'TEST IS LIVE' : 'UPCOMING TEST',
-                  style: GoogleFonts.inter(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.5,
-                    color: isLive ? AppColors.violet : AppColors.blue,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                RichText(
-                  text: TextSpan(
-                    style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.navy),
-                    children: [
-                      TextSpan(text: (soonest?['title'] as String?) ?? ''),
-                      TextSpan(
-                        text:
-                            ' — ${isLive ? 'ends ${_fmtCountdown(msToEnd)}' : _fmtCountdown(msToStart)}',
-                        style: GoogleFonts.inter(
-                            fontSize: 13,
-                            color: AppColors.slate500,
-                            fontWeight: FontWeight.w400),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          ElevatedButton(
-            onPressed: onTap,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: isLive ? AppColors.violet : AppColors.navy,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(99)),
-              elevation: 0,
-            ),
-            child: Text(
-              isLive ? 'Start' : 'View',
-              style:
-                  GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Your Ranking card — compact, shows only the logged-in student's stats

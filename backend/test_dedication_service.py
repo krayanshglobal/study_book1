@@ -162,13 +162,36 @@ class TestConsistencyContestLifecycle(IsolatedAsyncioTestCase):
         participant = _participant(poll)
         db = _Database(
             polls=[poll], participations=[participant],
-            tests=[{"user_id": "student-1", "submitted_at": "2026-01-05T12:00:00+00:00"}],
+            tests=[{
+                "user_id": "student-1",
+                "submitted_at": "2026-01-05T12:00:00+00:00",
+                "percent": 75.0,
+            }],
         )
         result = await evaluate_participation(
             db, participant, {"_id": "student-1", "class_level": "10"},
             now=datetime(2026, 1, 6, 6, tzinfo=timezone.utc),
         )
         self.assertEqual(result["status"], STATUS_ACTIVE)
+
+    async def test_score_below_50_eliminates_immediately(self):
+        poll = _poll()
+        participant = _participant(poll)
+        db = _Database(
+            polls=[poll], participations=[participant],
+            tests=[{
+                "user_id": "student-1",
+                "submitted_at": "2026-01-05T12:00:00+00:00",
+                "percent": 49.0,
+            }],
+        )
+        result = await evaluate_participation(
+            db, participant, {"_id": "student-1", "class_level": "10"},
+            now=datetime(2026, 1, 5, 13, tzinfo=timezone.utc),
+        )
+        self.assertEqual(result["status"], STATUS_DISQUALIFIED)
+        self.assertEqual(result["disqualification_code"], "score_below_50")
+        self.assertEqual(result["failed_date"], "2026-01-05")
 
     async def test_missed_day_eliminates_until_next_contest(self):
         poll = _poll()

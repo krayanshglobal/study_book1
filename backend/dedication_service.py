@@ -19,6 +19,7 @@ STATUS_ACTIVE = "active"
 STATUS_DISQUALIFIED = "disqualified"
 STATUS_COMPLETED = "completed"  # winner
 REASON_PARTICIPATION_BROKEN = "participation_broken"
+REASON_SCORE_BELOW_50 = "score_below_50"
 
 
 def utc_now() -> datetime:
@@ -146,7 +147,7 @@ def _day_bounds(day: date) -> tuple[str, str]:
     return start.isoformat(), (start + timedelta(days=1)).isoformat()
 
 
-async def _ordinary_activity_count(db, user_id: str, day: date) -> int:
+async def _ordinary_activity(db, user_id: str, day: date) -> dict:
     start_utc, end_utc = _day_bounds(day)
     question_count = await db.question_attempts.count_documents(
         {
@@ -154,28 +155,46 @@ async def _ordinary_activity_count(db, user_id: str, day: date) -> int:
             "solved_at": {"$gte": start_utc, "$lt": end_utc},
         }
     )
-    test_count = await db.test_attempts.count_documents(
-        {
-            "user_id": {"$in": _id_variants(user_id)},
-            "submitted_at": {"$gte": start_utc, "$lt": end_utc},
-        }
-    )
-    return int(question_count) + int(test_count)
+    test_attempts = [attempt async for attempt in db.test_attempts.find({
+        "user_id": {"$in": _id_variants(user_id)},
+        "submitted_at": {"$gte": start_utc, "$lt": end_utc},
+    })]
+    failing_tests = [
+        attempt for attempt in test_attempts
+        if attempt.get("percent") is not None
+        and float(attempt.get("percent")) < 50
+    ]
+    return {
+        "question_count": int(question_count),
+        "test_count": len(test_attempts),
+        "activity_count": int(question_count) + len(test_attempts),
+        "failing_test_count": len(failing_tests),
+        "best_test_percent": (
+            max(float(attempt.get("percent") or 0) for attempt in test_attempts)
+            if test_attempts else None
+        ),
+    }
 
 
 async def snapshot_day(db, participation: dict, user: dict, day: date) -> dict:
     key = {"participation_id": str(participation["_id"]), "date": day.isoformat()}
-    activity_count = await _ordinary_activity_count(db, str(user["_id"]), day)
+    activity = await _ordinary_activity(db, str(user["_id"]), day)
+    attended = activity["activity_count"] > 0
+    passed = attended and activity["failing_test_count"] == 0
     now_value = utc_now().isoformat()
     record = {
         **key,
         "user_id": str(user["_id"]),
         "poll_id": str(participation.get("poll_id") or ""),
         "class_level": str(user.get("class_level") or ""),
-        "activity_count": activity_count,
-        "attended": activity_count > 0,
-        "completed": activity_count > 0,
-        "status": "completed" if activity_count > 0 else "missed",
+        **activity,
+        "attended": attended,
+        "completed": passed,
+        "status": (
+            "below_50" if activity["failing_test_count"] > 0
+            else "completed" if attended
+            else "missed"
+        ),
         "updated_at": now_value,
     }
     existing = await db.dedication_daily_records.find_one(key)
@@ -214,21 +233,31 @@ async def evaluate_participation(db, participation: dict, user: dict, now: Optio
     today = ist_now(server_now).date()
     cursor_day = start_day
     failed_day = None
-    while cursor_day <= today - timedelta(days=1):
+    failure_code = None
+    while cursor_day <= today:
         record = await snapshot_day(db, participation, user, cursor_day)
-        if not record["completed"]:
+        if record.get("failing_test_count", 0) > 0:
             failed_day = cursor_day
+            failure_code = REASON_SCORE_BELOW_50
+            break
+        if cursor_day < today and not record["completed"]:
+            failed_day = cursor_day
+            failure_code = REASON_PARTICIPATION_BROKEN
             break
         cursor_day += timedelta(days=1)
     if failed_day:
+        below_50 = failure_code == REASON_SCORE_BELOW_50
         await db.dedication_participations.update_one(
             {"_id": participation["_id"], "status": STATUS_ACTIVE},
             {
                 "$set": {
                     "status": STATUS_DISQUALIFIED,
                     "disqualified_at": server_now.astimezone(timezone.utc).isoformat(),
-                    "disqualification_reason": "Daily activity streak broken",
-                    "disqualification_code": REASON_PARTICIPATION_BROKEN,
+                    "disqualification_reason": (
+                        "Test score was below 50%"
+                        if below_50 else "Daily activity streak broken"
+                    ),
+                    "disqualification_code": failure_code,
                     "failed_date": failed_day.isoformat(),
                     "updated_at": server_now.astimezone(timezone.utc).isoformat(),
                 },
@@ -236,8 +265,6 @@ async def evaluate_participation(db, participation: dict, user: dict, now: Optio
             },
         )
     participation = await db.dedication_participations.find_one({"_id": participation["_id"]})
-    if participation.get("status") == STATUS_ACTIVE and start_day <= today:
-        await snapshot_day(db, participation, user, today)
     records = await _records(db, str(participation["_id"]))
     completed_days = sum(1 for record in records if record.get("completed"))
     missed_dates = [record["date"] for record in records if not record.get("completed")]

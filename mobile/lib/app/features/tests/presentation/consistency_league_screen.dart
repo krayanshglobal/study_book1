@@ -66,9 +66,12 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final hasContest = _data?['current_contest'] is Map ||
-        _data?['next_contest'] is Map ||
-        _data?['poll'] is Map;
+    final banner = (_data?['banner'] as Map?)?.cast<String, dynamic>();
+    final state = banner?['state']?.toString() ?? 'no_contest';
+    final showContest = state == 'active' ||
+        state == 'registration_open' ||
+        state == 'joined_upcoming' ||
+        state == 'coming_soon';
     return MainScaffold(
       title: 'Consistency League',
       showBack: true,
@@ -81,16 +84,16 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 22, 20, 40),
                 children: [
-                  if (hasContest) ...[
+                  if (showContest) ...[
                     _challengeHeader(),
                     const SizedBox(height: 18),
                     _actionCard(),
                     const SizedBox(height: 22),
-                  ] else ...[
+                  ] else if (_history.isEmpty) ...[
                     _noContestCard(),
                     const SizedBox(height: 22),
                   ],
-                  _rulesCard(),
+                  if (showContest || _history.isEmpty) _rulesCard(),
                   if (_history.isNotEmpty) ...[
                     const SizedBox(height: 24),
                     Text(
@@ -394,11 +397,11 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
             const SizedBox(height: 10),
             _rule(
                 'The contest uses your existing normal daily activity. There is no separate league test.'),
-            _rule('Keep activity on consecutive days to grow your streak.'),
+            _rule('Attend every day and score at least 50% in each test.'),
             _rule(
-                'If your streak breaks, you are out and must wait for the next contest.'),
+                'Missing a day or scoring below 50% removes you from the contest.'),
             _rule(
-                'The contest continues while students maintain their streak.'),
+                'Removed students keep their attendance history and wait for the next contest.'),
           ],
         ),
       );
@@ -406,10 +409,14 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
   Widget _historyCard(dynamic raw) {
     final item = Map<String, dynamic>.from(raw as Map);
     final status = item['status']?.toString() ?? '';
+    final attended = ((item['daily_history'] as List?) ?? const [])
+        .where((record) => record is Map && record['attended'] == true)
+        .map((record) => Map<String, dynamic>.from(record as Map))
+        .toList();
     final label = status == 'active'
         ? 'Participating'
         : status == 'disqualified'
-            ? 'Streak Broken'
+            ? 'Removed'
             : 'Completed';
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -433,10 +440,20 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                         fontWeight: FontWeight.w700,
                         color: AppColors.navy)),
                 Text(
-                  '${item['join_date'] ?? ''} • ${item['completed_participation_days'] ?? 0} active days',
+                  '${_monthLabel(item['join_date'])} • ${attended.length} days attended',
                   style: GoogleFonts.inter(
                       fontSize: 12, color: AppColors.slate500),
                 ),
+                if (attended.isNotEmpty) ...[
+                  const SizedBox(height: 7),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 5,
+                    children: attended
+                        .map((record) => _datePill(record['date']?.toString()))
+                        .toList(),
+                  ),
+                ],
               ],
             ),
           ),
@@ -466,6 +483,44 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
   String _streakLabel(dynamic value) {
     final days = (value as num?)?.toInt() ?? 0;
     return '$days-day streak';
+  }
+
+  String _monthLabel(dynamic value) {
+    final parsed = DateTime.tryParse(value?.toString() ?? '');
+    if (parsed == null) return 'Contest history';
+    const months = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December'
+    ];
+    return '${months[parsed.month - 1]} ${parsed.year}';
+  }
+
+  Widget _datePill(String? value) {
+    final parsed = DateTime.tryParse(value ?? '');
+    final label =
+        parsed == null ? (value ?? '') : parsed.day.toString().padLeft(2, '0');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.violet.withAlpha(16),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(label,
+          style: GoogleFonts.inter(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: AppColors.violet)),
+    );
   }
 
   Widget _metric(String label, String value) => Column(

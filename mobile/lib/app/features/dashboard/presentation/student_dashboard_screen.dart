@@ -245,6 +245,19 @@ class _State extends ConsumerState<StudentDashboardScreen> {
         !now.isAfter(soonestEnd);
     final currentPromo = _promos.isNotEmpty ? _promos[_activePromoIndex] : null;
 
+    final contestBanner = _dedication?['banner'];
+    final currentContest = _dedication?['current_contest'];
+    final nextContest = _dedication?['next_contest'];
+    final hasAvailableContest = contestBanner is Map &&
+        contestBanner.isNotEmpty &&
+        contestBanner['state']?.toString() != 'no_contest' &&
+        ((currentContest is Map &&
+                currentContest.isNotEmpty &&
+                currentContest['_id'] != null) ||
+            (nextContest is Map &&
+                nextContest.isNotEmpty &&
+                nextContest['_id'] != null));
+
     final referralCode = _refs?['referral_code'] as String? ?? '';
 
     return MainScaffold(
@@ -295,12 +308,9 @@ class _State extends ConsumerState<StudentDashboardScreen> {
 
                     // Keep a compact discovery entry visible whenever an
                     // admin-created current or upcoming contest exists.
-                    if (_dedication?['banner'] is Map &&
-                        (_dedication?['current_contest'] is Map ||
-                            _dedication?['next_contest'] is Map)) ...[
+                    if (hasAvailableContest) ...[
                       _ConsistencyLeagueBanner(
-                        data: Map<String, dynamic>.from(
-                            _dedication!['banner'] as Map),
+                        data: Map<String, dynamic>.from(contestBanner),
                         soonest: soonest,
                         soonestStart: soonestStart,
                         isLive: isLive,

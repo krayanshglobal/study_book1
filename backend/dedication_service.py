@@ -167,7 +167,9 @@ async def _ordinary_activity(db, user_id: str, day: date) -> dict:
     return {
         "question_count": int(question_count),
         "test_count": len(test_attempts),
-        "activity_count": int(question_count) + len(test_attempts),
+        # Contest attendance is earned only by submitting a normal test.
+        # Solving a standalone practice question must not mark the day attended.
+        "activity_count": len(test_attempts),
         "failing_test_count": len(failing_tests),
         "best_test_percent": (
             max(float(attempt.get("percent") or 0) for attempt in test_attempts)

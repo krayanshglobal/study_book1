@@ -143,7 +143,7 @@ class TestConsistencyContestLifecycle(IsolatedAsyncioTestCase):
         self.assertFalse(is_registration_open(datetime(2026, 1, 5, 0, tzinfo=timezone.utc), poll))
         self.assertEqual(contest_phase(poll, datetime(2026, 1, 5, 0, tzinfo=timezone.utc)), "running")
 
-    async def test_normal_question_activity_keeps_streak(self):
+    async def test_question_activity_without_test_does_not_count_as_attendance(self):
         poll = _poll()
         participant = _participant(poll)
         db = _Database(
@@ -154,8 +154,8 @@ class TestConsistencyContestLifecycle(IsolatedAsyncioTestCase):
             db, participant, {"_id": "student-1", "class_level": "10"},
             now=datetime(2026, 1, 6, 6, tzinfo=timezone.utc),
         )
-        self.assertEqual(result["status"], STATUS_ACTIVE)
-        self.assertEqual(result["consecutive_participation_days"], 1)
+        self.assertEqual(result["status"], STATUS_DISQUALIFIED)
+        self.assertEqual(result["consecutive_participation_days"], 0)
 
     async def test_normal_test_submission_keeps_streak(self):
         poll = _poll()

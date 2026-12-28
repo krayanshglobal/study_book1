@@ -410,7 +410,21 @@ async def start_test(tid: str, user=Depends(get_current_user)):
     if now > end_dt:
         raise HTTPException(status_code=403, detail="Test window has ended")
 
-    # Load or create attempt
+    # Resolve every configured question before creating an attempt. A deleted
+    # or stale question reference must never create an unusable blank attempt.
+    raw_qids = t.get("question_ids") or []
+    qids = [ObjectId(str(qid)) for qid in raw_qids if ObjectId.is_valid(str(qid))]
+    question_by_id = {}
+    if qids:
+        async for question in db.questions.find({"_id": {"$in": qids}}):
+            question_by_id[str(question["_id"])] = question
+    if not raw_qids or len(qids) != len(raw_qids) or len(question_by_id) != len(qids):
+        raise HTTPException(
+            status_code=409,
+            detail="This test has no valid questions. Please ask the admin to edit the test and add its questions again.",
+        )
+
+    # Load or create attempt only after the test is known to be playable.
     attempt = await db.test_attempts.find_one({
         "user_id": {"$in": _user_id_variants(user["_id"])},
         "test_id": {"$in": _test_id_variants(tid)},
@@ -433,11 +447,10 @@ async def start_test(tid: str, user=Depends(get_current_user)):
         result = await db.test_attempts.insert_one(attempt_doc)
         attempt = await db.test_attempts.find_one({"_id": result.inserted_id})
 
-    # Load questions (strip correct answers for students)
-    qids = [ObjectId(q) for q in t.get("question_ids", [])]
+    # Preserve the question order selected by the admin and strip answers.
     questions = []
-    async for q in db.questions.find({"_id": {"$in": qids}}):
-        q = _ser(q)
+    for raw_qid in raw_qids:
+        q = _ser(question_by_id[str(raw_qid)])
         q.pop("correct_index", None)
         q.pop("correct_answer_text", None)
         q.pop("explanation", None)

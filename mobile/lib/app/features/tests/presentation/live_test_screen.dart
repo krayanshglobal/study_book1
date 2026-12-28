@@ -49,6 +49,7 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
   bool _loading = true;
   bool _submitting = false;
   bool _exitDialogOpen = false;
+  String? _loadError;
 
   @override
   void initState() {
@@ -64,12 +65,22 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
   }
 
   Future<void> _startTest() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _loadError = null;
+      });
+    }
     try {
       final r = await dioClient.post(ApiEndpoints.startTest(widget.testId));
       final test = TestModel.fromJson(r.data['test']);
       final questions = (r.data['questions'] as List)
           .map((e) => QuestionModel.fromJson(e))
           .toList();
+      if (questions.isEmpty) {
+        throw StateError(
+            'This test has no available questions. Please contact the admin.');
+      }
       final deadlineAt = DateTime.parse(r.data['deadline_at']);
 
       if (!mounted) return;
@@ -83,8 +94,11 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
       _startTimer();
     } catch (e) {
       if (mounted) {
-        showToast(context, formatApiError(e), isError: true);
-        context.go('/tests');
+        setState(() {
+          _loading = false;
+          _loadError =
+              e is StateError ? e.message.toString() : formatApiError(e);
+        });
       }
     }
   }
@@ -206,6 +220,54 @@ class _LiveTestScreenState extends ConsumerState<LiveTestScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loadError != null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          backgroundColor: AppColors.white,
+          leading: IconButton(
+            onPressed: () => context.go('/tests'),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                color: AppColors.navy),
+          ),
+          title: Text('Unable to start test',
+              style: GoogleFonts.fraunces(
+                  fontWeight: FontWeight.w600, color: AppColors.navy)),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.assignment_late_outlined,
+                    size: 52, color: AppColors.error),
+                const SizedBox(height: 14),
+                Text(_loadError!,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.inter(
+                        fontSize: 14, height: 1.45, color: AppColors.slate600)),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => context.go('/tests'),
+                      child: const Text('Back to Tests'),
+                    ),
+                    const SizedBox(width: 10),
+                    ElevatedButton(
+                      onPressed: _startTest,
+                      child: const Text('Try Again'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     if (_loading || _test == null) {
       return const Scaffold(
         backgroundColor: AppColors.background,

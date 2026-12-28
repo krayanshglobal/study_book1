@@ -105,8 +105,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   }
 
   void _navigate(BuildContext context, AppNotification notif, bool isPremium) {
-    final route =
-        notif.type.isPremium && !isPremium ? '/pricing' : notif.type.route;
+    final route = notif.type.isPremium && !isPremium
+        ? '/pricing'
+        : notif.type == NotifType.testReminder
+            ? '/tests?refresh=${DateTime.now().millisecondsSinceEpoch}'
+            : notif.type.route;
     // Notifications is presented on the root navigator, while student
     // destinations live inside the stateful tab shell. Replacing the current
     // location lets GoRouter enter the correct shell branch; pushing a shell

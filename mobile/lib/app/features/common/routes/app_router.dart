@@ -237,7 +237,10 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/tests',
                 pageBuilder: (context, state) => _buildFadeSlidePage(
-                    state: state, child: const TestsListScreen()),
+                    state: state,
+                    child: TestsListScreen(
+                      key: ValueKey(state.uri.queryParameters['refresh']),
+                    )),
               ),
               GoRoute(
                 path: '/consistency-league',

@@ -111,6 +111,7 @@ export default function ManageTests() {
   const defaultContestDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const [pollStart, setPollStart] = useState({ contest_start_date: defaultContestDate, contest_start_time: "09:00" });
   const [pollWindow, setPollWindow] = useState(() => registrationDefaults(new Date().toISOString().slice(0, 10)));
+  const [pollPrize, setPollPrize] = useState("");
   const [pollEdit, setPollEdit] = useState(null);
   const [participantsPoll, setParticipantsPoll] = useState(null);
   const [participants, setParticipants] = useState([]);
@@ -144,6 +145,7 @@ export default function ManageTests() {
       await api.post("/api/admin/consistency-league/challenges", {
         ...pollStart,
         ...pollWindow,
+        prize: pollPrize.trim() || "Prize announced by admin",
       });
       toast.success("Next Consistency League contest created");
       loadDedicationPolls();
@@ -156,6 +158,7 @@ export default function ManageTests() {
       await api.put(`/api/admin/consistency-league/challenges/${pollEdit._id}`, {
         title: pollEdit.title,
         description: pollEdit.description,
+        prize: pollEdit.prize,
         class_levels: pollEdit.class_levels,
         registration_start_date: pollEdit.registration_start_date,
         registration_start_time: pollEdit.registration_start_time || "00:00",
@@ -925,6 +928,7 @@ export default function ManageTests() {
             <div><Label className="text-xs">Contest starts</Label><div className="mt-1 flex gap-1"><Input aria-label="Contest start date" type="date" value={pollStart.contest_start_date} onChange={(event) => setPollStart((value) => ({ ...value, contest_start_date: event.target.value }))} className="w-36 bg-white" /><Input aria-label="Contest start time" type="time" value={pollStart.contest_start_time} onChange={(event) => setPollStart((value) => ({ ...value, contest_start_time: event.target.value }))} className="w-28 bg-white" /></div></div>
             <div><Label className="text-xs">Registration starts</Label><div className="mt-1 flex gap-1"><Input aria-label="Registration start date" type="date" value={pollWindow.registration_start_date} onChange={(event) => setPollWindow((value) => ({ ...value, registration_start_date: event.target.value }))} className="w-36 bg-white" /><Input aria-label="Registration start time" type="time" value={pollWindow.registration_start_time} onChange={(event) => setPollWindow((value) => ({ ...value, registration_start_time: event.target.value }))} className="w-28 bg-white" /></div></div>
             <div><Label className="text-xs">Registration ends</Label><div className="mt-1 flex gap-1"><Input aria-label="Registration end date" type="date" value={pollWindow.registration_end_date} onChange={(event) => setPollWindow((value) => ({ ...value, registration_end_date: event.target.value }))} className="w-36 bg-white" /><Input aria-label="Registration end time" type="time" value={pollWindow.registration_end_time} onChange={(event) => setPollWindow((value) => ({ ...value, registration_end_time: event.target.value }))} className="w-28 bg-white" /></div></div>
+            <div><Label className="text-xs">Prize</Label><Input aria-label="Contest prize" value={pollPrize} onChange={(event) => setPollPrize(event.target.value)} placeholder="e.g. Trophy + certificate" className="mt-1 w-48 bg-white" /></div>
             <Button variant="outline" className="rounded-full" onClick={createDedicationPoll}>Create next contest</Button>
             <Button variant="outline" className="rounded-full" onClick={evaluateDedication}>Evaluate now</Button>
           </div>
@@ -941,6 +945,7 @@ export default function ManageTests() {
                   <Badge className={poll.phase === "running" ? "bg-emerald-600" : poll.phase === "completed" ? "bg-violet-600" : "bg-amber-500"}>{(poll.phase || "upcoming").toUpperCase()}</Badge>
                 </div>
                 <p className="mt-2 line-clamp-2 text-xs text-[#64748B]">{poll.description}</p>
+                <p className="mt-1 text-xs font-medium text-violet-700">Prize: {poll.prize || "Prize announced by admin"}</p>
                 <div className="mt-3 grid grid-cols-4 gap-2 text-center text-xs">
                   <div className="rounded-lg bg-slate-50 p-2"><div className="font-bold text-[#0F1B4C]">{poll.participant_counts?.total || 0}</div><div className="text-[#64748B]">Total</div></div>
                   <div className="rounded-lg bg-blue-50 p-2"><div className="font-bold text-blue-700">{poll.participant_counts?.active || 0}</div><div className="text-[#64748B]">Active</div></div>
@@ -966,6 +971,7 @@ export default function ManageTests() {
           {pollEdit && <div className="space-y-4">
             <div><Label>Challenge title</Label><Input className="mt-1" value={pollEdit.title || ""} onChange={(event) => setPollEdit((value) => ({ ...value, title: event.target.value }))} /></div>
             <div><Label>Description</Label><Textarea className="mt-1" value={pollEdit.description || ""} onChange={(event) => setPollEdit((value) => ({ ...value, description: event.target.value }))} /></div>
+            <div><Label>Prize</Label><Input className="mt-1" value={pollEdit.prize || ""} onChange={(event) => setPollEdit((value) => ({ ...value, prize: event.target.value }))} placeholder="e.g. Trophy + certificate" /></div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div><Label>Registration start (IST)</Label><div className="mt-1 grid grid-cols-[1fr_110px] gap-2"><Input type="date" value={pollEdit.registration_start_date || ""} onChange={(event) => setPollEdit((value) => ({ ...value, registration_start_date: event.target.value }))} /><Input type="time" value={pollEdit.registration_start_time || "00:00"} onChange={(event) => setPollEdit((value) => ({ ...value, registration_start_time: event.target.value }))} /></div></div>
               <div><Label>Registration end (IST)</Label><div className="mt-1 grid grid-cols-[1fr_110px] gap-2"><Input type="date" value={pollEdit.registration_end_date || ""} onChange={(event) => setPollEdit((value) => ({ ...value, registration_end_date: event.target.value }))} /><Input type="time" value={pollEdit.registration_end_time || "23:59"} onChange={(event) => setPollEdit((value) => ({ ...value, registration_end_time: event.target.value }))} /></div></div>

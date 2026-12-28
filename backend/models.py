@@ -214,6 +214,7 @@ class DedicationPollCreate(BaseModel):
     month_key: Optional[str] = None  # legacy input; ignored for new contests
     title: str = "Consistency League"
     description: str = "Keep your normal daily activity streak alive until the admin closes the contest."
+    prize: str = "Prize announced by admin"
     class_levels: List[Literal["8", "9", "10"]] = Field(
         default_factory=lambda: ["8", "9", "10"]
     )
@@ -229,6 +230,7 @@ class DedicationPollCreate(BaseModel):
 class DedicationPollUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
+    prize: Optional[str] = None
     class_levels: Optional[List[Literal["8", "9", "10"]]] = None
     registration_start_date: Optional[str] = None
     registration_start_time: Optional[str] = None

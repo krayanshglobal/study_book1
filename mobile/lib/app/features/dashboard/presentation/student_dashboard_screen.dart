@@ -1484,6 +1484,101 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = data['state']?.toString() ?? 'registration_closed';
+    final joined = state == 'active' || state == 'joined_upcoming';
+    final canJoin = state == 'registration_open';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE9D5FF)),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF7C3AED).withAlpha(18),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(children: [
+        Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF3E8FF),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Icon(Icons.emoji_events_rounded,
+              color: AppColors.violet, size: 22),
+        ),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('CONSISTENCY CONTEST',
+                  style: GoogleFonts.inter(
+                      fontSize: 8.5,
+                      letterSpacing: 1.25,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.violet)),
+              const SizedBox(height: 2),
+              Text(data['title']?.toString() ?? 'Consistency League',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.fraunces(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        ElevatedButton(
+          onPressed: onTap,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.violet,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          child: Text(
+            joined
+                ? 'View Contest'
+                : canJoin
+                    ? 'Join Now'
+                    : 'View',
+            style: GoogleFonts.inter(fontSize: 11, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+class _ConsistencyLeagueBannerLegacy extends StatelessWidget {
+  final Map<String, dynamic> data;
+  final Map? soonest;
+  final DateTime? soonestStart;
+  final bool isLive;
+  final VoidCallback onTap;
+  final VoidCallback onTestsTap;
+
+  const _ConsistencyLeagueBannerLegacy({
+    required this.data,
+    required this.soonest,
+    required this.soonestStart,
+    required this.isLive,
+    required this.onTap,
+    required this.onTestsTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final state = data['state']?.toString() ?? 'registration_closed';
     final active = state == 'active';
     final removed = state == 'eliminated';
     const challengeLabel = 'CONSISTENCY LEAGUE CONTEST';

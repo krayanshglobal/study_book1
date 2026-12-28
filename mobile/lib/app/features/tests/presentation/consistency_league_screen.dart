@@ -19,6 +19,7 @@ class ConsistencyLeagueScreen extends StatefulWidget {
 class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
   Map<String, dynamic>? _data;
   List<dynamic> _history = const [];
+  List<dynamic> _upcomingTests = const [];
   bool _loading = true;
   bool _joining = false;
 
@@ -34,11 +35,13 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
       final responses = await Future.wait([
         dioClient.get(ApiEndpoints.dedicationStatus),
         dioClient.get(ApiEndpoints.dedicationHistory),
+        dioClient.get(ApiEndpoints.upcomingTests),
       ]);
       if (!mounted) return;
       setState(() {
         _data = Map<String, dynamic>.from(responses[0].data as Map);
         _history = (responses[1].data['items'] as List?) ?? const [];
+        _upcomingTests = (responses[2].data['items'] as List?) ?? const [];
         _loading = false;
       });
     } catch (error) {
@@ -86,15 +89,17 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 22, 20, 40),
                 children: [
                   if (showContest) ...[
-                    _challengeHeader(),
-                    const SizedBox(height: 18),
-                    _actionCard(),
+                    _contestInfoCard(),
+                    if (state == 'active') ...[
+                      const SizedBox(height: 18),
+                      _performanceCard(),
+                    ],
                     const SizedBox(height: 22),
                   ] else if (_history.isEmpty) ...[
                     _noContestCard(),
                     const SizedBox(height: 22),
                   ],
-                  if (showContest || _history.isEmpty) _rulesCard(),
+                  if (_history.isEmpty && !showContest) _rulesCard(),
                   if (_history.isNotEmpty) ...[
                     const SizedBox(height: 24),
                     Text(
@@ -112,6 +117,320 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                 ],
               ),
             ),
+    );
+  }
+
+  Map<String, dynamic> get _contest {
+    final current = _data?['current_contest'];
+    if (current is Map) return Map<String, dynamic>.from(current);
+    final next = _data?['next_contest'];
+    if (next is Map) return Map<String, dynamic>.from(next);
+    return const {};
+  }
+
+  Widget _contestInfoCard() {
+    final banner = Map<String, dynamic>.from(
+      (_data?['banner'] as Map?) ?? const {},
+    );
+    final state = banner['state']?.toString() ?? 'no_contest';
+    final contest = _contest;
+    final prize = contest['prize']?.toString().trim();
+    final canJoin = state == 'registration_open';
+    final joinedUpcoming = state == 'joined_upcoming';
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF4C1D95), Color(0xFF7C3AED)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('CONSISTENCY CONTEST',
+              style: GoogleFonts.inter(
+                  fontSize: 9,
+                  letterSpacing: 1.5,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFFFDE68A))),
+          const SizedBox(height: 5),
+          Text(contest['title']?.toString() ?? 'Consistency League',
+              style: GoogleFonts.fraunces(
+                  fontSize: 23,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white)),
+          const SizedBox(height: 15),
+          Row(children: [
+            Expanded(
+              child: _infoTile(
+                  Icons.emoji_events_rounded,
+                  'PRIZE',
+                  (prize == null || prize.isEmpty)
+                      ? 'Prize announced by admin'
+                      : prize),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _infoTile(Icons.schedule_rounded, 'STARTS',
+                  _contestStartLabel(contest)),
+            ),
+          ]),
+          const SizedBox(height: 13),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _showHowItWorks,
+                icon: const Icon(Icons.info_outline_rounded, size: 18),
+                label: const Text('How It Works'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: BorderSide(color: Colors.white.withAlpha(100)),
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11)),
+                ),
+              ),
+            ),
+            if (canJoin || joinedUpcoming) ...[
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: canJoin && !_joining ? _join : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFFBBF24),
+                    foregroundColor: AppColors.navy,
+                    disabledBackgroundColor: Colors.white.withAlpha(40),
+                    disabledForegroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11)),
+                  ),
+                  child: Text(
+                    joinedUpcoming
+                        ? 'Joined'
+                        : _joining
+                            ? 'Joining...'
+                            : 'Join Now',
+                    style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoTile(IconData icon, String label, String value) => Container(
+        constraints: const BoxConstraints(minHeight: 80),
+        padding: const EdgeInsets.all(11),
+        decoration: BoxDecoration(
+          color: Colors.white.withAlpha(26),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, size: 18, color: const Color(0xFFFDE68A)),
+          const SizedBox(height: 5),
+          Text(label,
+              style: GoogleFonts.inter(
+                  fontSize: 8,
+                  letterSpacing: 1.1,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white70)),
+          const SizedBox(height: 2),
+          Text(value,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                  fontSize: 11.5,
+                  height: 1.25,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white)),
+        ]),
+      );
+
+  Widget _performanceCard() {
+    final banner = Map<String, dynamic>.from(
+      (_data?['banner'] as Map?) ?? const {},
+    );
+    final contest = _contest;
+    final percentage = ((banner['maintaining_percentage'] as num?) ?? 0)
+        .toDouble()
+        .clamp(0, 100)
+        .toDouble();
+    final testMaps = _upcomingTests.whereType<Map>().toList();
+    final Map? test = testMaps.isEmpty ? null : testMaps.first;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.slate200),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text(contest['title']?.toString() ?? 'Consistency League',
+                style: GoogleFonts.fraunces(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navy)),
+          ),
+          _smallPill('Active', AppColors.success),
+        ]),
+        const SizedBox(height: 5),
+        Text('Prize: ${contest['prize'] ?? 'Prize announced by admin'}',
+            style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.violet)),
+        const SizedBox(height: 15),
+        Row(children: [
+          Expanded(
+            child: _detailBox(
+                'MY PERFORMANCE',
+                '${banner['streak_days'] ?? 0} day streak',
+                Icons.local_fire_department_rounded),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _detailBox('CONTEST DETAILS', _contestStartLabel(contest),
+                Icons.calendar_month_rounded),
+          ),
+        ]),
+        const SizedBox(height: 18),
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Text('STUDENTS STILL ACTIVE',
+              style: GoogleFonts.inter(
+                  fontSize: 9,
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.slate500)),
+          Text('${percentage.toStringAsFixed(percentage % 1 == 0 ? 0 : 1)}%',
+              style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.success)),
+        ]),
+        const SizedBox(height: 7),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: LinearProgressIndicator(
+            value: percentage / 100,
+            minHeight: 11,
+            backgroundColor: AppColors.slate200,
+            valueColor: const AlwaysStoppedAnimation<Color>(AppColors.success),
+          ),
+        ),
+        const SizedBox(height: 16),
+        InkWell(
+          onTap: () => context.push('/tests'),
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(children: [
+              const Icon(Icons.assignment_outlined, color: AppColors.blue),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(test == null ? 'Tests' : 'NEXT TEST',
+                          style: GoogleFonts.inter(
+                              fontSize: 8.5,
+                              letterSpacing: 1,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.blue)),
+                      Text(
+                          test?['title']?.toString() ??
+                              'Open Tests to continue your daily streak',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.navy)),
+                    ]),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: AppColors.blue),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _detailBox(String label, String value, IconData icon) => Container(
+        constraints: const BoxConstraints(minHeight: 84),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.slate50,
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, size: 20, color: AppColors.violet),
+          const SizedBox(height: 7),
+          Text(label,
+              style: GoogleFonts.inter(
+                  fontSize: 8,
+                  letterSpacing: .9,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.slate500)),
+          const SizedBox(height: 2),
+          Text(value,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navy)),
+        ]),
+      );
+
+  String _contestStartLabel(Map<String, dynamic> contest) {
+    final date = contest['contest_start_date']?.toString();
+    final time = contest['contest_start_time']?.toString();
+    if (date == null || date.isEmpty) return 'Started by admin';
+    final parsed = DateTime.tryParse(date);
+    if (parsed == null) return '$date ${time ?? ''}'.trim();
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ];
+    return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}${time == null || time.isEmpty ? '' : ', $time IST'}';
+  }
+
+  void _showHowItWorks() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: _rulesCard(),
+        ),
+      ),
     );
   }
 

@@ -601,7 +601,7 @@ export default function ManageTests() {
                       <div className="min-w-0"><Label>End time (optional, IST)</Label><Input type="time" value={form.end_time || ""} onChange={(e) => setF("end_time", e.target.value)} className="mt-1 w-full min-w-0" /></div>
                     </>
                   </div>
-                  <p className="text-xs text-[#64748B]">End date/time is optional; when omitted, the test ends after its duration. Contest streaks use the student's normal activity.</p>
+                  <p className="text-xs text-[#64748B]">End date/time is optional; when omitted, the test ends after its duration. A submitted daily test counts as contest attendance for joined students.</p>
                   <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
                     <div className="min-w-0"><Label>Duration (min)</Label><Input type="number" value={form.duration_minutes} onChange={(e) => setF("duration_minutes", parseInt(e.target.value))} className="mt-1 w-full min-w-0" /></div>
                     <div className="flex min-w-0 items-center gap-2 sm:items-end sm:pb-3"><Switch className="shrink-0" checked={form.negative_marking} onCheckedChange={(v) => setF("negative_marking", v)} id="neg" /><Label className="leading-tight" htmlFor="neg">Negative marking</Label></div>

@@ -4,12 +4,16 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../core/api/api_endpoints.dart';
 import '../../../core/api/dio_client.dart';
+import '../../../core/models/test_model.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../common/widgets/app_drawer.dart';
 import '../../common/widgets/shared_widgets.dart';
+import '../providers/test_provider.dart';
 
 class ConsistencyLeagueScreen extends StatefulWidget {
-  const ConsistencyLeagueScreen({super.key});
+  final String? initialTestId;
+
+  const ConsistencyLeagueScreen({super.key, this.initialTestId});
 
   @override
   State<ConsistencyLeagueScreen> createState() =>
@@ -35,7 +39,7 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
       final responses = await Future.wait([
         dioClient.get(ApiEndpoints.dedicationStatus),
         dioClient.get(ApiEndpoints.dedicationHistory),
-        dioClient.get(ApiEndpoints.upcomingTests),
+        dioClient.get(ApiEndpoints.tests),
       ]);
       if (!mounted) return;
       setState(() {
@@ -93,6 +97,9 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                     if (state == 'active') ...[
                       const SizedBox(height: 18),
                       _performanceCard(),
+                    ] else if (state == 'joined_upcoming') ...[
+                      const SizedBox(height: 18),
+                      _contestTestCard(),
                     ],
                     const SizedBox(height: 22),
                   ] else if (_history.isEmpty) ...[
@@ -262,8 +269,6 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
         .toDouble()
         .clamp(0, 100)
         .toDouble();
-    final testMaps = _upcomingTests.whereType<Map>().toList();
-    final Map? test = testMaps.isEmpty ? null : testMaps.first;
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -327,41 +332,167 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        InkWell(
-          onTap: () => context.push('/tests'),
+        _testActionPanel(),
+      ]),
+    );
+  }
+
+  Map<String, dynamic>? get _selectedTest {
+    final tests = _upcomingTests
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+    if (tests.isEmpty) return null;
+    final requested = widget.initialTestId;
+    if (requested != null && requested.isNotEmpty) {
+      for (final test in tests) {
+        if ((test['_id'] ?? test['id'])?.toString() == requested) return test;
+      }
+    }
+    final now = DateTime.now().toUtc();
+    for (final test in tests) {
+      final model = TestModel.fromJson(test);
+      if (isTestAvailableAt(model, now) &&
+          !hasSubmittedTestResult(model, const <String>{})) {
+        return test;
+      }
+    }
+    for (final test in tests) {
+      final model = TestModel.fromJson(test);
+      if (!hasTestWindowEndedAt(model, now) &&
+          !hasSubmittedTestResult(model, const <String>{})) {
+        return test;
+      }
+    }
+    return tests.first;
+  }
+
+  Widget _contestTestCard() => Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: AppColors.slate200),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('CONTEST TEST',
+              style: GoogleFonts.inter(
+                  fontSize: 9,
+                  letterSpacing: 1.3,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.violet)),
+          const SizedBox(height: 5),
+          Text('Your published daily test',
+              style: GoogleFonts.fraunces(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.navy)),
+          const SizedBox(height: 14),
+          _testActionPanel(),
+        ]),
+      );
+
+  Widget _testActionPanel() {
+    final raw = _selectedTest;
+    if (raw == null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.slate50,
           borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEFF6FF),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(children: [
-              const Icon(Icons.assignment_outlined, color: AppColors.blue),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(test == null ? 'Tests' : 'NEXT TEST',
-                          style: GoogleFonts.inter(
-                              fontSize: 8.5,
-                              letterSpacing: 1,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.blue)),
-                      Text(
-                          test?['title']?.toString() ??
-                              'Open Tests to continue your daily streak',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.navy)),
-                    ]),
-              ),
-              const Icon(Icons.chevron_right_rounded, color: AppColors.blue),
+        ),
+        child: Row(children: [
+          const Icon(Icons.event_busy_outlined, color: AppColors.slate500),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('No published test is scheduled yet.',
+                style: GoogleFonts.inter(
+                    fontSize: 12.5, color: AppColors.slate600)),
+          ),
+        ]),
+      );
+    }
+
+    final test = TestModel.fromJson(raw);
+    final now = DateTime.now().toUtc();
+    final live = isTestAvailableAt(test, now);
+    final ended = hasTestWindowEndedAt(test, now);
+    final submitted = hasSubmittedTestResult(test, const <String>{});
+    final schedule = '${test.scheduledDate} • ${test.startTime} IST';
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEFF6FF),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: const Color(0xFFBFDBFE)),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.assignment_outlined, color: AppColors.blue),
+          const SizedBox(width: 10),
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(
+                  submitted
+                      ? 'COMPLETED TEST'
+                      : live
+                          ? 'LIVE TEST'
+                          : 'PUBLISHED TEST',
+                  style: GoogleFonts.inter(
+                      fontSize: 8.5,
+                      letterSpacing: 1,
+                      fontWeight: FontWeight.w800,
+                      color: submitted || live
+                          ? AppColors.success
+                          : AppColors.blue)),
+              Text(test.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy)),
+              const SizedBox(height: 3),
+              Text(schedule,
+                  style: GoogleFonts.inter(
+                      fontSize: 11, color: AppColors.slate500)),
             ]),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            onPressed: submitted
+                ? () => context.push('/tests/${test.id}/result')
+                : live
+                    ? () => context.push('/tests/${test.id}/live')
+                    : null,
+            icon: Icon(
+                submitted
+                    ? Icons.check_circle_outline_rounded
+                    : live
+                        ? Icons.play_arrow_rounded
+                        : Icons.schedule_rounded,
+                size: 18),
+            label: Text(submitted
+                ? 'View Result'
+                : live
+                    ? 'Start Test'
+                    : ended
+                        ? 'Test Window Ended'
+                        : 'Starts $schedule'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.violet,
+              foregroundColor: Colors.white,
+              disabledBackgroundColor: AppColors.slate200,
+              disabledForegroundColor: AppColors.slate500,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11)),
+            ),
           ),
         ),
       ]),
@@ -464,6 +595,8 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
     );
   }
 
+  // Kept temporarily for compatibility with earlier contest layouts.
+  // ignore: unused_element
   Widget _challengeHeader() {
     final banner = Map<String, dynamic>.from(
       (_data?['banner'] as Map?) ?? const {},
@@ -581,6 +714,8 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
     );
   }
 
+  // Kept temporarily for compatibility with earlier contest layouts.
+  // ignore: unused_element
   Widget _actionCard() {
     final banner = Map<String, dynamic>.from(
       (_data?['banner'] as Map?) ?? const {},
@@ -716,8 +851,9 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
                     color: AppColors.navy)),
             const SizedBox(height: 10),
             _rule(
-                'The contest uses your existing normal daily activity. There is no separate league test.'),
-            _rule('Attend every day and score at least 50% in each test.'),
+                'Everyone uses the same published daily test. There is no separate league test.'),
+            _rule(
+                'A day is attended only after you submit the test and score at least 50%.'),
             _rule(
                 'Missing a day or scoring below 50% removes you from the contest.'),
             _rule(

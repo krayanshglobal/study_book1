@@ -30,6 +30,7 @@ class TestsListScreen extends ConsumerStatefulWidget {
 class _TestsListScreenState extends ConsumerState<TestsListScreen> {
   List<TestModel> _items = [];
   bool _loading = true;
+  bool _joinedContest = false;
   String? _classLevel; // set from user profile for students
 
   @override
@@ -72,9 +73,22 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
             )
             .then((response) => response.data),
         loadResultHistory(),
+        user == null || user.isAdmin
+            ? Future.value(null)
+            : dioClient
+                .get(ApiEndpoints.dedicationStatus)
+                .then((response) => response.data)
+                .catchError((_) => null),
       ]);
       final catalogueData = responses[0];
       final historyData = responses[1];
+      final dedicationData = responses[2];
+      final banner = dedicationData is Map && dedicationData['banner'] is Map
+          ? Map<String, dynamic>.from(dedicationData['banner'] as Map)
+          : const <String, dynamic>{};
+      final contestState = banner['state']?.toString();
+      final joinedContest =
+          contestState == 'active' || contestState == 'joined_upcoming';
       final catalogue = catalogueData is Map
           ? catalogueData['items'] as List? ?? const []
           : const [];
@@ -92,7 +106,8 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
           .toList();
       if (mounted) {
         setState(() {
-          _items = list;
+          _items = joinedContest ? const [] : list;
+          _joinedContest = joinedContest;
           _loading = false;
         });
       }
@@ -107,7 +122,7 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
   @override
   Widget build(BuildContext context) {
     final completedTestIds = ref.watch(completedTestIdsProvider);
-    // The league reads normal activity; it does not own a separate test list.
+    // Joined students take this same normal test from the league screen.
     final normalTests = _items.toList();
     final completed = normalTests
         .where((test) => hasSubmittedTestResult(test, completedTestIds))
@@ -146,14 +161,32 @@ class _TestsListScreenState extends ConsumerState<TestsListScreen> {
                             color: AppColors.navy)),
                     const SizedBox(height: 4),
                     Text(
-                      'Take your normal tests as usual. The Consistency League reads your existing daily activity streak.',
+                      'Everyone takes the same published daily test. Joined students access it inside Consistency League.',
                       style: GoogleFonts.inter(
                           fontSize: 13, color: AppColors.slate500),
                     ),
                     const SizedBox(height: 16),
                     const _ConsistencyLeagueEntryCard(),
                     const SizedBox(height: 22),
-                    if (available.isEmpty && completed.isEmpty)
+                    if (_joinedContest) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF5F3FF),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFDDD6FE)),
+                        ),
+                        child: Text(
+                          'You joined the contest. Your daily test and Start Test button are inside Consistency League.',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.inter(
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: AppColors.slate600),
+                        ),
+                      ),
+                    ] else if (available.isEmpty && completed.isEmpty)
                       const EmptyState(
                         message: 'No tests published yet. Check back soon!',
                         icon: Icons.assignment_outlined,

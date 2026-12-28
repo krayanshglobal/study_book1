@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/api/api_endpoints.dart';
+import '../../../core/api/dio_client.dart';
 import '../../../core/models/notification_model.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -104,12 +106,30 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     );
   }
 
-  void _navigate(BuildContext context, AppNotification notif, bool isPremium) {
-    final route = notif.type.isPremium && !isPremium
-        ? '/pricing'
-        : notif.type == NotifType.testReminder
-            ? '/tests?refresh=${DateTime.now().millisecondsSinceEpoch}'
-            : notif.type.route;
+  Future<void> _navigate(
+      BuildContext context, AppNotification notif, bool isPremium) async {
+    var route =
+        notif.type.isPremium && !isPremium ? '/pricing' : notif.type.route;
+    if (notif.type == NotifType.testReminder) {
+      final testId = notif.id.replaceFirst(RegExp(r'^test_+'), '');
+      var joinedContest = false;
+      try {
+        final response = await dioClient.get(ApiEndpoints.dedicationStatus);
+        final data = response.data;
+        final banner = data is Map && data['banner'] is Map
+            ? Map<String, dynamic>.from(data['banner'] as Map)
+            : const <String, dynamic>{};
+        final state = banner['state']?.toString();
+        joinedContest = state == 'active' || state == 'joined_upcoming';
+      } catch (_) {
+        joinedContest = false;
+      }
+      final refresh = DateTime.now().millisecondsSinceEpoch;
+      route = joinedContest
+          ? '/consistency-league?test=$testId&refresh=$refresh'
+          : '/tests?refresh=$refresh';
+    }
+    if (!context.mounted) return;
     // Notifications is presented on the root navigator, while student
     // destinations live inside the stateful tab shell. Replacing the current
     // location lets GoRouter enter the correct shell branch; pushing a shell

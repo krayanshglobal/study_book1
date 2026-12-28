@@ -293,13 +293,11 @@ class _State extends ConsumerState<StudentDashboardScreen> {
                       const SizedBox(height: 16),
                     ],
 
-                    // The dashboard summary belongs only to students who
-                    // joined the contest that is currently running. Everyone
-                    // else can enter through the permanent View card on Tests.
-                    if (_dedication?['current_contest'] is Map &&
-                        _dedication?['participation'] is Map &&
-                        _dedication?['banner'] is Map &&
-                        _dedication?['banner']['state'] == 'active') ...[
+                    // Keep a compact discovery entry visible whenever an
+                    // admin-created current or upcoming contest exists.
+                    if (_dedication?['banner'] is Map &&
+                        (_dedication?['current_contest'] is Map ||
+                            _dedication?['next_contest'] is Map)) ...[
                       _ConsistencyLeagueBanner(
                         data: Map<String, dynamic>.from(
                             _dedication!['banner'] as Map),
@@ -1486,8 +1484,8 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = data['state']?.toString() ?? 'registration_closed';
-    final enabled = data['button_enabled'] == true;
-    final active = state == 'active' || state == 'completed';
+    final active = state == 'active';
+    final removed = state == 'eliminated';
     const challengeLabel = 'CONSISTENCY LEAGUE CONTEST';
 
     return Container(
@@ -1553,13 +1551,15 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
                         color: Colors.white)),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(data['message']?.toString() ?? '',
-              style: GoogleFonts.inter(
-                  fontSize: 11,
-                  height: 1.35,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.white.withAlpha(225))),
+          if (active) ...[
+            const SizedBox(height: 8),
+            Text(data['message']?.toString() ?? '',
+                style: GoogleFonts.inter(
+                    fontSize: 11,
+                    height: 1.35,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white.withAlpha(225))),
+          ],
           const SizedBox(height: 7),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
@@ -1575,53 +1575,56 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
                         ? const Color(0xFF166534)
                         : const Color(0xFF991B1B))),
           ),
-          const SizedBox(height: 9),
-          Row(children: [
-            _ConsistencyMetric(
-                label: 'YOUR STREAK',
-                value: '${data['streak_days'] ?? 0} days'),
-            const SizedBox(width: 24),
-            _ConsistencyMetric(
-                label: 'STILL ACTIVE',
-                value: '${data['maintaining_percentage'] ?? 0}%'),
-          ]),
-          const SizedBox(height: 9),
-          InkWell(
-            onTap: onTestsTap,
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                  color: Colors.white.withAlpha(28),
-                  borderRadius: BorderRadius.circular(10)),
-              child: Row(children: [
-                const Icon(Icons.event_note_rounded,
-                    size: 17, color: Color(0xFFFDE68A)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    soonest == null
-                        ? 'No scheduled test — open Tests'
-                        : '${isLive ? 'LIVE' : 'NEXT'}: ${soonest!['title'] ?? 'Scheduled Test'}${soonestStart == null ? '' : ' • ${_fmtDate(soonestStart!)} ${_fmtTime(soonestStart!)}'}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white),
+          if (active) ...[
+            const SizedBox(height: 9),
+            Row(children: [
+              _ConsistencyMetric(
+                  label: 'YOUR STREAK',
+                  value: '${data['streak_days'] ?? 0} days'),
+              const SizedBox(width: 24),
+              _ConsistencyMetric(
+                  label: 'STILL ACTIVE',
+                  value: '${data['maintaining_percentage'] ?? 0}%'),
+            ]),
+            const SizedBox(height: 9),
+            InkWell(
+              onTap: onTestsTap,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                    color: Colors.white.withAlpha(28),
+                    borderRadius: BorderRadius.circular(10)),
+                child: Row(children: [
+                  const Icon(Icons.event_note_rounded,
+                      size: 17, color: Color(0xFFFDE68A)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      soonest == null
+                          ? 'No scheduled test — open Tests'
+                          : '${isLive ? 'LIVE' : 'NEXT'}: ${soonest!['title'] ?? 'Scheduled Test'}${soonestStart == null ? '' : ' • ${_fmtDate(soonestStart!)} ${_fmtTime(soonestStart!)}'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.inter(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white),
+                    ),
                   ),
-                ),
-                const Icon(Icons.chevron_right_rounded,
-                    size: 18, color: Colors.white),
-              ]),
+                  const Icon(Icons.chevron_right_rounded,
+                      size: 18, color: Colors.white),
+                ]),
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 9),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed: enabled ? onTap : null,
+              onPressed: onTap,
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFFFBBF24),
                 disabledBackgroundColor: Colors.white.withAlpha(28),
@@ -1632,7 +1635,12 @@ class _ConsistencyLeagueBanner extends StatelessWidget {
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12)),
               ),
-              child: Text(data['button_label']?.toString() ?? 'View Challenge',
+              child: Text(
+                  removed
+                      ? 'View Contest History'
+                      : active
+                          ? 'View Contest'
+                          : 'View Contest / Join',
                   style: GoogleFonts.inter(
                       fontSize: 13, fontWeight: FontWeight.w700)),
             ),

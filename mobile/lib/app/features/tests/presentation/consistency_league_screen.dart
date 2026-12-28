@@ -69,6 +69,7 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
     final banner = (_data?['banner'] as Map?)?.cast<String, dynamic>();
     final state = banner?['state']?.toString() ?? 'no_contest';
     final showContest = state == 'active' ||
+        state == 'not_joined' ||
         state == 'registration_open' ||
         state == 'joined_upcoming' ||
         state == 'coming_soon';

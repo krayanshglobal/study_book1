@@ -70,42 +70,6 @@ def _maintaining_percentage(total: int, active: int) -> float:
     return round((active / total) * 100, 1)
 
 
-async def _round_stats(db, poll: dict | None) -> list[dict]:
-    """Return retention percentages for each published test day in a contest."""
-    if not poll:
-        return []
-    poll_id = str(poll.get("_id") or "")
-    participants = [item async for item in db.dedication_participations.find({"poll_id": poll_id})]
-    total = len(participants)
-    if total == 0:
-        return []
-    start_date = contest_start(poll).date().isoformat()
-    schedule_filter = {"$gte": start_date}
-    if poll.get("contest_end_date"):
-        schedule_filter["$lte"] = str(poll["contest_end_date"])
-    tests = db.tests.find({
-        "is_published": True,
-        "scheduled_date": schedule_filter,
-    }).sort("scheduled_date", 1)
-    out = []
-    async for test in tests:
-        day = str(test.get("scheduled_date") or test.get("dedication_date") or "")
-        if not day:
-            continue
-        failed_before = sum(1 for item in participants if item.get("failed_date") and str(item["failed_date"]) < day)
-        failed_after = sum(1 for item in participants if item.get("failed_date") and str(item["failed_date"]) <= day)
-        before = _maintaining_percentage(total, total - failed_before)
-        after = _maintaining_percentage(total, total - failed_after)
-        out.append({
-            "test_id": str(test.get("_id")),
-            "date": day,
-            "title": str(test.get("title") or "Daily Test"),
-            "before_percentage": before,
-            "after_percentage": after,
-        })
-    return out
-
-
 async def _all_polls(db) -> list[dict]:
     return [item async for item in db.dedication_polls.find({})]
 
@@ -259,7 +223,6 @@ async def consistency_status(user=Depends(get_current_user)):
             "total": total,
             "active": active,
             "maintaining_percentage": _maintaining_percentage(total, active),
-            "round_stats": await _round_stats(db, current),
         }
         participation = await db.dedication_participations.find_one({
             "user_id": str(user["_id"]), "poll_id": str(current["_id"])
@@ -341,24 +304,9 @@ async def consistency_history(limit: int = Query(24, ge=1, le=60), user=Depends(
         if ObjectId.is_valid(poll_id):
             poll = await db.dedication_polls.find_one({"_id": ObjectId(poll_id)})
             serialized["contest_title"] = _contest_label(poll)
-        daily_records = [public_document(record) async for record in db.dedication_daily_records.find(
+        serialized["daily_history"] = [public_document(record) async for record in db.dedication_daily_records.find(
             {"participation_id": str(item["_id"])}
         ).sort("date", 1)]
-        for record in daily_records:
-            day = str(record.get("date") or "")
-            start_utc = datetime.combine(date.fromisoformat(day), datetime.min.time(), tzinfo=timezone(timedelta(hours=5, minutes=30))).astimezone(timezone.utc).isoformat() if day else ""
-            end_utc = datetime.combine(date.fromisoformat(day), datetime.max.time(), tzinfo=timezone(timedelta(hours=5, minutes=30))).astimezone(timezone.utc).isoformat() if day else ""
-            attempt = await db.test_attempts.find_one({
-                "user_id": {"$in": [str(user["_id"]), user["_id"]]},
-                "submitted_at": {"$gte": start_utc, "$lte": end_utc},
-            }, sort=[("submitted_at", -1)]) if day else None
-            if attempt:
-                record["test_id"] = str(attempt.get("test_id") or "")
-                record["score"] = attempt.get("score")
-                record["total_questions"] = int((attempt.get("correct_count") or 0) + (attempt.get("incorrect_count") or 0) + (attempt.get("unanswered") or 0))
-                record["correct_count"] = attempt.get("correct_count")
-                record["percent"] = attempt.get("percent")
-        serialized["daily_history"] = daily_records
         items.append(public_document(serialized))
     return {"items": items}
 

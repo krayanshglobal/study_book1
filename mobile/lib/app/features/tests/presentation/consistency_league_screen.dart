@@ -299,12 +299,14 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
             child: _detailBox(
                 'MY PERFORMANCE',
                 '${banner['streak_days'] ?? 0} day streak',
-                Icons.local_fire_department_rounded),
+                Icons.local_fire_department_rounded,
+                onTap: _showMyPerformance),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: _detailBox('CONTEST DETAILS', _contestStartLabel(contest),
-                Icons.calendar_month_rounded),
+                Icons.calendar_month_rounded,
+                onTap: _showContestDetails),
           ),
         ]),
         const SizedBox(height: 18),
@@ -499,32 +501,185 @@ class _ConsistencyLeagueScreenState extends State<ConsistencyLeagueScreen> {
     );
   }
 
-  Widget _detailBox(String label, String value, IconData icon) => Container(
-        constraints: const BoxConstraints(minHeight: 84),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppColors.slate50,
-          borderRadius: BorderRadius.circular(13),
+  Widget _detailBox(String label, String value, IconData icon,
+          {VoidCallback? onTap}) =>
+      InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(13),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 84),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.slate50,
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, size: 20, color: AppColors.violet),
+            const SizedBox(height: 7),
+            Text(label,
+                style: GoogleFonts.inter(
+                    fontSize: 8,
+                    letterSpacing: .9,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.slate500)),
+            const SizedBox(height: 2),
+            Text(value,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navy)),
+          ]),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, size: 20, color: AppColors.violet),
-          const SizedBox(height: 7),
-          Text(label,
-              style: GoogleFonts.inter(
-                  fontSize: 8,
-                  letterSpacing: .9,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.slate500)),
-          const SizedBox(height: 2),
-          Text(value,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.navy)),
-        ]),
       );
+
+  Map<String, dynamic>? get _currentParticipation {
+    final contestId = _contest['_id']?.toString();
+    for (final raw in _history) {
+      if (raw is! Map) continue;
+      final item = Map<String, dynamic>.from(raw);
+      if (contestId != null && item['poll_id']?.toString() == contestId) {
+        return item;
+      }
+    }
+    for (final raw in _history) {
+      if (raw is Map && raw['status']?.toString() == 'active') {
+        return Map<String, dynamic>.from(raw);
+      }
+    }
+    return null;
+  }
+
+  void _showMyPerformance() {
+    final participation = _currentParticipation;
+    final records = ((participation?['daily_history'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('My Performance',
+                style: GoogleFonts.fraunces(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navy)),
+            const SizedBox(height: 4),
+            Text(_contest['title']?.toString() ?? 'Consistency League',
+                style:
+                    GoogleFonts.inter(fontSize: 12, color: AppColors.slate500)),
+            const SizedBox(height: 14),
+            if (records.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('No daily test activity recorded yet.'),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: records.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, index) => _performanceRow(records[index]),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _performanceRow(Map<String, dynamic> record) {
+    final attended = record['attended'] == true;
+    final date = record['date']?.toString() ?? '—';
+    final percent = record['best_test_percent'];
+    final score = percent == null
+        ? '—'
+        : '${(percent as num).toStringAsFixed(percent % 1 == 0 ? 0 : 1)}%';
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(attended ? Icons.check_circle : Icons.cancel,
+          color: attended ? AppColors.success : AppColors.error),
+      title: Text(date,
+          style: GoogleFonts.inter(
+              fontWeight: FontWeight.w700, color: AppColors.navy)),
+      subtitle: Text(attended ? 'Attended' : 'Not attended'),
+      trailing: Text(score,
+          style: GoogleFonts.inter(
+              fontWeight: FontWeight.w800, color: AppColors.violet)),
+    );
+  }
+
+  void _showContestDetails() {
+    final stats = (_data?['contest_stats'] as Map?)?.cast<String, dynamic>() ??
+        const <String, dynamic>{};
+    final rounds =
+        (stats['rounds'] as List?)?.whereType<Map>().toList() ?? const <Map>[];
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('Contest Details',
+                style: GoogleFonts.fraunces(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navy)),
+            const SizedBox(height: 4),
+            Text('Student retention after each daily test',
+                style:
+                    GoogleFonts.inter(fontSize: 12, color: AppColors.slate500)),
+            const SizedBox(height: 14),
+            if (rounds.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child:
+                    Text('Retention details will appear after the first test.'),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: rounds.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, index) {
+                    final row = Map<String, dynamic>.from(rounds[index]);
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(row['date']?.toString() ?? '—',
+                          style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.navy)),
+                      subtitle: Text(
+                          'Before test  ${row['before_percentage'] ?? 0}%'),
+                      trailing: Text(
+                          'After test  ${row['after_percentage'] ?? 0}%',
+                          style: GoogleFonts.inter(
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.violet)),
+                    );
+                  },
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
 
   String _contestStartLabel(Map<String, dynamic> contest) {
     final date = contest['contest_start_date']?.toString();

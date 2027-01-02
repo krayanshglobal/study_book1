@@ -70,6 +70,41 @@ def _maintaining_percentage(total: int, active: int) -> float:
     return round((active / total) * 100, 1)
 
 
+async def _contest_round_stats(db, poll_id: str, poll: dict, now=None) -> list[dict]:
+    """Return the retention percentage before and after each contest day."""
+    participants = [
+        item async for item in db.dedication_participations.find(
+            {"poll_id": poll_id},
+            {"failed_date": 1},
+        )
+    ]
+    total = len(participants)
+    if total == 0:
+        return []
+    today = ist_now(now).date() if now else ist_now().date()
+    start_day = contest_start(poll, now).date()
+    if start_day > today:
+        return []
+    rounds = []
+    before_count = total
+    cursor = start_day
+    while cursor <= today:
+        failed_today = sum(
+            1 for item in participants if item.get("failed_date") == cursor.isoformat()
+        )
+        after_count = max(0, before_count - failed_today)
+        rounds.append({
+            "date": cursor.isoformat(),
+            "before_count": before_count,
+            "after_count": after_count,
+            "before_percentage": _maintaining_percentage(total, before_count),
+            "after_percentage": _maintaining_percentage(total, after_count),
+        })
+        before_count = after_count
+        cursor += timedelta(days=1)
+    return rounds
+
+
 async def _all_polls(db) -> list[dict]:
     return [item async for item in db.dedication_polls.find({})]
 
@@ -223,6 +258,7 @@ async def consistency_status(user=Depends(get_current_user)):
             "total": total,
             "active": active,
             "maintaining_percentage": _maintaining_percentage(total, active),
+            "rounds": await _contest_round_stats(db, poll_id, current),
         }
         participation = await db.dedication_participations.find_one({
             "user_id": str(user["_id"]), "poll_id": str(current["_id"])

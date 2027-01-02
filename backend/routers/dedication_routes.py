@@ -408,8 +408,25 @@ async def admin_update_contest(poll_id: str, body: DedicationPollUpdate, _=Depen
     updates = {key: value for key, value in body.model_dump().items() if value is not None}
     if contest_phase(existing) == "upcoming":
         _validate_window(updates, existing)
-    elif any(key in updates for key in ("contest_start_date", "contest_start_time", "registration_start_date", "registration_end_date")):
-        raise HTTPException(status_code=409, detail="Dates cannot be changed after the contest starts")
+    else:
+        # The admin form submits the complete contest object, including its
+        # unchanged dates.  Only block a running contest when a date actually
+        # differs; title, description, prize, classes and active flag remain
+        # editable after the contest has started.
+        date_keys = (
+            "contest_start_date",
+            "contest_start_time",
+            "registration_start_date",
+            "registration_start_time",
+            "registration_end_date",
+            "registration_end_time",
+        )
+        changed_date = any(
+            key in updates and updates[key] != existing.get(key)
+            for key in date_keys
+        )
+        if changed_date:
+            raise HTTPException(status_code=409, detail="Dates cannot be changed after the contest starts")
     updates["updated_at"] = utc_now().isoformat()
     await db.dedication_polls.update_one({"_id": existing["_id"]}, {"$set": updates})
     return public_document(await db.dedication_polls.find_one({"_id": existing["_id"]}))
@@ -579,7 +596,7 @@ async def admin_update_participant(participant_id: str, body: ConsistencyPartici
     participant = await db.dedication_participations.find_one({"_id": ObjectId(participant_id)})
     if not participant:
         raise HTTPException(status_code=404, detail="Participant not found")
-    updates = {key: value for key, value in body.model_dump().items() if value is not None and key != "join_date"}
+    updates = {key: value for key, value in body.model_dump().items() if value is not None}
     if body.status == STATUS_DISQUALIFIED:
         updates.update({"consecutive_participation_days": 0, "disqualified_at": utc_now().isoformat()})
         updates.setdefault("disqualification_reason", "Streak broken by administrator")

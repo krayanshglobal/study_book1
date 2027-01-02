@@ -155,19 +155,27 @@ export default function ManageTests() {
   const savePollEdit = async () => {
     if (!pollEdit) return;
     try {
-      await api.put(`/api/admin/consistency-league/challenges/${pollEdit._id}`, {
+      const payload = {
         title: pollEdit.title,
         description: pollEdit.description,
         prize: pollEdit.prize,
         class_levels: pollEdit.class_levels,
-        registration_start_date: pollEdit.registration_start_date,
-        registration_start_time: pollEdit.registration_start_time || "00:00",
-        registration_end_date: pollEdit.registration_end_date,
-        registration_end_time: pollEdit.registration_end_time || "23:59",
-        contest_start_date: pollEdit.contest_start_date,
-        contest_start_time: pollEdit.contest_start_time || "00:00",
         is_active: pollEdit.is_active,
-      });
+      };
+      // Dates are immutable once a contest is running. Do not send the
+      // unchanged date inputs in that case, otherwise the API cannot tell an
+      // actual date edit from a normal title/prize update.
+      if (pollEdit.phase === "upcoming") {
+        Object.assign(payload, {
+          registration_start_date: pollEdit.registration_start_date,
+          registration_start_time: pollEdit.registration_start_time || "00:00",
+          registration_end_date: pollEdit.registration_end_date,
+          registration_end_time: pollEdit.registration_end_time || "23:59",
+          contest_start_date: pollEdit.contest_start_date,
+          contest_start_time: pollEdit.contest_start_time || "00:00",
+        });
+      }
+      await api.put(`/api/admin/consistency-league/challenges/${pollEdit._id}`, payload);
       toast.success("Challenge updated");
       setPollEdit(null);
       loadDedicationPolls();
@@ -246,15 +254,22 @@ export default function ManageTests() {
   const saveParticipantEdit = async () => {
     if (!participantEdit) return;
     try {
-      await api.put(`/api/admin/consistency-league/participants/${participantEdit._id}`, {
+      const response = await api.put(`/api/admin/consistency-league/participants/${participantEdit._id}`, {
         status: participantEdit.status,
         join_date: participantEdit.join_date,
         disqualification_reason: participantEdit.disqualification_reason || undefined,
       });
       toast.success("Participant updated");
       setParticipantEdit(null);
-      loadParticipants(participantsPoll, participantSearch);
-      loadDedicationPolls();
+      // Replace the row immediately, then refresh the derived streak counts.
+      // This keeps the edit visible even when the participants dialog remains open.
+      if (response.data?._id) {
+        setParticipants((items) => items.map((item) => (
+          item._id === response.data._id ? { ...item, ...response.data } : item
+        )));
+      }
+      await loadParticipants(participantsPoll, participantSearch);
+      await loadDedicationPolls();
     } catch (err) { toast.error(formatApiError(err)); }
   };
 
@@ -1028,6 +1043,7 @@ export default function ManageTests() {
       <Dialog open={!!participantEdit} onOpenChange={(value) => { if (!value) setParticipantEdit(null); }}>
         <DialogContent className="max-w-md"><DialogHeader><DialogTitle className="font-serif">Edit participant</DialogTitle></DialogHeader>{participantEdit && <div className="space-y-4">
           <div><Label>Status</Label><Select value={participantEdit.status} onValueChange={(status) => setParticipantEdit((value) => ({ ...value, status }))}><SelectTrigger className="mt-1"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="active">In Contest</SelectItem><SelectItem value="disqualified">Streak Broken</SelectItem><SelectItem value="completed">Winner</SelectItem></SelectContent></Select></div>
+          <div><Label>Joined date</Label><Input className="mt-1" type="date" value={participantEdit.join_date || ""} onChange={(event) => setParticipantEdit((value) => ({ ...value, join_date: event.target.value }))} /></div>
           {participantEdit.status === "disqualified" && <div><Label>Reason</Label><Textarea className="mt-1" value={participantEdit.disqualification_reason || ""} onChange={(event) => setParticipantEdit((value) => ({ ...value, disqualification_reason: event.target.value }))} /></div>}
           <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setParticipantEdit(null)}>Cancel</Button><Button className="bg-[#7C3AED]" onClick={saveParticipantEdit}>Save participant</Button></div>
         </div>}</DialogContent>

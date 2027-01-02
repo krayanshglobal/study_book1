@@ -223,6 +223,11 @@ async def _participation_poll(db, participation: dict) -> Optional[dict]:
 async def evaluate_participation(db, participation: dict, user: dict, now: Optional[datetime] = None) -> dict:
     if participation.get("status") != STATUS_ACTIVE:
         return participation
+    # An administrator may explicitly restore or complete a participant from
+    # the admin panel. Do not immediately undo that decision based on the old
+    # failed-day history during the next refresh.
+    if participation.get("admin_status_override"):
+        return participation
     server_now = now or utc_now()
     poll = await _participation_poll(db, participation)
     if poll and contest_phase(poll, server_now) != "running":

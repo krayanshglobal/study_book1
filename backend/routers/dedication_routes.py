@@ -597,6 +597,8 @@ async def admin_update_participant(participant_id: str, body: ConsistencyPartici
     if not participant:
         raise HTTPException(status_code=404, detail="Participant not found")
     updates = {key: value for key, value in body.model_dump().items() if value is not None}
+    if body.status is not None:
+        updates["admin_status_override"] = True
     if body.status == STATUS_DISQUALIFIED:
         updates.update({"consecutive_participation_days": 0, "disqualified_at": utc_now().isoformat()})
         updates.setdefault("disqualification_reason", "Streak broken by administrator")
